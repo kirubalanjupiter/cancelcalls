@@ -314,14 +314,14 @@ const LISTS = {
   mycalls: () => LISTS.home(),
   calls: () => rows.map(x => `<div class="cc"><div class="row">
     <label class="acts">${x.status === 'Pending' ? `<input type="checkbox" data-pick="${x.id}" ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.ticket_no)}">` : ''}<b>${esc(x.ticket_no)}</b></label><span>${badge(x)}</span></div>
-    <div class="kv"><span>Company</span><span>${esc(x.company)}${x.account_deleted ? ' <b style="color:var(--er)">(Deleted Account)</b>' : ''} (${esc(x.lcode)})</span><span>Customer</span><span>${esc(x.customer_name || '—')}</span><span>Created Date</span><span>${fd(x.created_date)}</span><span>Submitted</span><span>${ft(x.submitted_at)} · ${age(x)}</span><span>ESA Remarks</span><span>${esc(x.remarks)}</span>${x.response_remark ? `<span>Response</span><span>${esc(x.response_remark)} — ${esc(x.sde)}</span>` : ''}</div>
+    <div class="kv"><span>Company</span><span>${esc(x.company)}${x.account_deleted ? ' <b style="color:var(--er)">(Deleted Account)</b>' : ''} (${esc(x.lcode)})</span><span>Customer</span><span>${esc(x.customer_name || '—')}</span><span>Created Date</span><span>${fd(x.created_date)}</span><span>Submitted</span><span>${ft(x.submitted_at)} · ${age(x)}</span><span>ESA Remarks</span><span>${esc(x.remarks)}</span>${x.response_remark ? `<span>Response</span><span>${esc(x.response_remark)} — ${x.sde_deleted ? '<b style="color:var(--er)">SDE Gone</b>' : esc(x.sde || '—')}</span>` : ''}</div>
     ${x.status === 'Pending' ? btn('approve', 'Approve', x.id, 'ok') + ' ' + btn('reject', 'Reject', x.id, 'no') : ''}</div>`).join(''),
-  records: () => table(['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks'], rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.7rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${esc(x.sde || '—')}</td><td>${badge(x)}</td><td>${esc(x.remarks)}</td></tr>`).join(''))
+  records: () => table(['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks'], rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.7rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.72rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td>${esc(x.remarks)}</td></tr>`).join(''))
 };
 function detail(id) {
   const x = rows.find(r => r.id === id);
   if (!x) return;
-  const kv = [['Customer', x.customer_name || '—'], ['Company', x.company + (x.account_deleted ? ' (Deleted Account)' : '')], ['L-Code', x.lcode], ['Account Status', x.account_deleted ? 'Deleted Account' : 'Active'], ['Created Date', fd(x.created_date)], ['Submitted At', ft(x.submitted_at)], ['ESA Remarks', x.remarks], ['SDE', x.sde || '—'], ['SDE Response', x.response_remark || '—'], ['Responded At', ft(x.responded_at) || '—']];
+  const kv = [['Customer', x.customer_name || '—'], ['Company', x.company + (x.account_deleted ? ' (Deleted Account)' : '')], ['L-Code', x.lcode], ['Account Status', x.account_deleted ? 'Deleted Account' : 'Active'], ['Created Date', fd(x.created_date)], ['Submitted At', ft(x.submitted_at)], ['ESA Remarks', x.remarks], ['SDE', x.sde_deleted ? 'SDE Gone' : (x.sde || '—')], ['SDE Response', x.response_remark || '—'], ['Responded At', ft(x.responded_at) || '—']];
   modal(`<h2>Ticket ${esc(x.ticket_no)}</h2><div class="kv"><span>Status</span><span>${badge(x)}</span>${kv.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>`);
 }
 
@@ -649,8 +649,8 @@ function openEsaExport() {
 
 function formatExportRow(x) {
   const autoExtracted = extractDate(x.ticket_no, '') ? 'Yes' : 'No';
-  const approverName = x.status === 'Pending' ? 'Pending' : (x.sde_name || x.sde || '—');
-  const approverEmail = x.status === 'Pending' ? '—' : (x.sde || '—');
+  const approverName = x.status === 'Pending' ? 'Pending' : (x.sde_deleted ? 'SDE Gone' : (x.sde_name || x.sde || 'SDE Gone'));
+  const approverEmail = x.status === 'Pending' ? '—' : (x.sde_deleted ? 'SDE Gone' : (x.sde || 'SDE Gone'));
   return {
     'Created Date': fd(x.created_date) || x.created_date,
     'Ticket Number': x.ticket_no,
@@ -880,6 +880,293 @@ function renderMapping() {
   </div>`;
 }
 
+function renderDirBulkImport() {
+  return `
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Bulk Import: SDE Email → Company → L-Code</h2>
+          <p class="mu small" style="margin:4px 0 0">Super Admin only. Upload an Excel (.xlsx, .xls) or CSV file to assign Companies and L-Codes to existing SDE accounts.</p>
+        </div>
+        <button type="button" class="btn sm" id="btn_lcode_tpl">${ico('file', 14)} Download Sample Template</button>
+      </div>
+      <div class="dropzone" id="lc_dz" style="margin-top:16px">
+        <input type="file" id="lc_import_file" accept=".xlsx,.xls,.csv" style="display:none">
+        <p style="margin:0;pointer-events:none">${ico('folder', 16)} <b>Click to select</b> or drag &amp; drop Excel / CSV file here</p>
+        <p class="mu small" style="margin:6px 0 0;pointer-events:none">Required columns: <b>SDE Email ID</b>, <b>Company Name</b>, <b>L-Code</b></p>
+      </div>
+      <div id="lc_import_status" style="margin-top:14px"></div>
+    </div>`;
+}
+
+function bindDirBulkImportEvents() {
+  const tplBtn = $('#btn_lcode_tpl');
+  if (tplBtn) {
+    tplBtn.onclick = async () => {
+      if (!await ensureXLSX()) return toast('Could not load Excel library', true);
+      const sample = [
+        { 'SDE Email ID': 'selvamurugan@bluestar.com', 'Company Name': '3S AC Services', 'L-Code': 'L300353-02' },
+        { 'SDE Email ID': 'nirdev@bluestar.com', 'Company Name': 'Air Cool Service Center', 'L-Code': 'LA05309-00' },
+        { 'SDE Email ID': 'tharrun@bluestar.com', 'Company Name': 'Basha Refrigeration', 'L-Code': 'LB01642-00' }
+      ];
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(sample);
+      XLSX.utils.book_append_sheet(wb, ws, 'SDE L-Code Mapping');
+      XLSX.writeFile(wb, 'sde_lcode_bulk_import_template.xlsx');
+    };
+  }
+
+  const dz = $('#lc_dz'), inp = $('#lc_import_file');
+  if (!dz || !inp) return;
+  dz.onclick = () => inp.click();
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+  dz.ondragleave = () => dz.classList.remove('over');
+  dz.ondrop = e => {
+    e.preventDefault();
+    dz.classList.remove('over');
+    if (e.dataTransfer?.files?.[0]) handleLcodeImportFile(e.dataTransfer.files[0]);
+  };
+  inp.onchange = () => {
+    if (inp.files?.[0]) handleLcodeImportFile(inp.files[0]);
+    inp.value = '';
+  };
+}
+
+async function handleLcodeImportFile(file) {
+  if (me?.role !== 'admin') return;
+  if (!await ensureXLSX()) return toast('Could not load Excel/CSV parser', true);
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    if (!raw.length) return toast('The uploaded file is empty', true);
+
+    const normKey = k => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const getVal = (row, keys) => {
+      for (const k of Object.keys(row)) {
+        if (keys.includes(normKey(k))) return String(row[k] ?? '').trim();
+      }
+      return '';
+    };
+
+    const sdeByEmail = new Map();
+    (O.staff || []).forEach(s => sdeByEmail.set(String(s.user_id || '').toLowerCase().trim(), s));
+    const compByName = new Map();
+    (O.companies || []).forEach(c => compByName.set(String(c.name || '').toLowerCase().trim(), c));
+    const lcodeByCode = new Map();
+    (O.lcodes || []).forEach(l => lcodeByCode.set(String(l.lcode || '').toUpperCase().trim(), l));
+    const sdeByCompany = new Map();
+    (O.staff || []).filter(s => s.role === 'sde').forEach(s => {
+      (s.companies || []).forEach(cid => sdeByCompany.set(String(cid), s));
+    });
+
+    const seenLcodes = new Set();
+    const previewRows = raw.map((row, idx) => {
+      const email = getVal(row, ['sdeemailid', 'sdeemail', 'email', 'emailid', 'userid', 'sde']).toLowerCase().trim();
+      const company = getVal(row, ['companyname', 'company', 'cpname', 'esaname', 'servicecentre', 'servicecenter']).replace(/\s+/g, ' ').trim();
+      const lcode = getVal(row, ['lcode', 'code']).toUpperCase().replace(/\s+/g, '').trim();
+
+      const sde = sdeByEmail.get(email);
+      const existingLc = lcodeByCode.get(lcode);
+      const existingComp = compByName.get(company.toLowerCase());
+      const curCompObj = existingLc ? compByName.get(String(existingLc.company || '').toLowerCase()) || (O.companies || []).find(c => c.id === existingLc.company_id) : existingComp;
+      const curSde = curCompObj ? sdeByCompany.get(String(curCompObj.id)) : null;
+
+      let status = 'READY TO IMPORT';
+      let pillCls = 'ok';
+      let valid = true;
+      let needsUpdate = false;
+      let allowReassign = false;
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !sde || sde.role !== 'sde' || !sde.active) {
+        status = 'INVALID SDE EMAIL';
+        pillCls = 'er';
+        valid = false;
+      } else if (!lcode || lcode.length < 3) {
+        status = 'INVALID L-CODE';
+        pillCls = 'er';
+        valid = false;
+      } else if (!company || company.length < 2) {
+        status = 'NEEDS REVIEW';
+        pillCls = 'er';
+        valid = false;
+      } else if (seenLcodes.has(lcode)) {
+        status = 'DUPLICATE L-CODE';
+        pillCls = 'er';
+        valid = false;
+      } else if (existingLc && existingLc.company && existingLc.company.toLowerCase().trim() !== company.toLowerCase()) {
+        status = 'COMPANY CONFLICT';
+        pillCls = 'er';
+        valid = false;
+      } else if (curSde && curSde.id !== sde.id) {
+        status = 'ASSIGNMENT UPDATE REQUIRED';
+        pillCls = 'pending-req';
+        needsUpdate = true;
+      } else if (existingLc && curSde && curSde.id === sde.id) {
+        status = 'EXISTING MAPPING';
+        pillCls = 'locked';
+      } else if (!existingComp) {
+        status = 'NEW COMPANY';
+        pillCls = 'ok';
+      }
+
+      if (lcode) seenLcodes.add(lcode);
+
+      return {
+        idx: idx + 1,
+        email,
+        sdeName: sde ? (sde.name || sde.user_id) : '—',
+        company,
+        lcode,
+        currentInfo: curCompObj ? `${curCompObj.name}${curSde ? ' · ' + (curSde.name || curSde.user_id) : ''}` : '—',
+        status,
+        pillCls,
+        valid,
+        needsUpdate,
+        allowReassign
+      };
+    });
+
+    openLcodeImportPreview(previewRows, file.name);
+  } catch (e) {
+    toast('Failed to read file: ' + (e.message || 'Invalid format'), true);
+  }
+}
+
+function openLcodeImportPreview(previewRows, fileName) {
+  const drawPreview = () => {
+    const counts = {
+      total: previewRows.length,
+      ready: previewRows.filter(r => r.valid && !r.needsUpdate).length,
+      updates: previewRows.filter(r => r.needsUpdate).length,
+      approvedUpdates: previewRows.filter(r => r.needsUpdate && r.allowReassign).length,
+      invalid: previewRows.filter(r => !r.valid).length
+    };
+    const importableCount = counts.ready + counts.approvedUpdates;
+
+    const tbody = previewRows.map((r, i) => `
+      <tr>
+        <td>${r.idx}</td>
+        <td>${esc(r.email)}</td>
+        <td>${esc(r.sdeName)}</td>
+        <td><b>${esc(r.company)}</b></td>
+        <td><code>${esc(r.lcode)}</code></td>
+        <td class="mu small">${esc(r.currentInfo)}</td>
+        <td><span class="pill ${r.pillCls}">${esc(r.status)}</span></td>
+        <td>${r.needsUpdate
+          ? `<label class="ck plain" style="margin:0"><input type="checkbox" data-lc-upd="${i}" ${r.allowReassign ? 'checked' : ''}><span>Update</span></label>`
+          : (r.valid ? '<span class="mu small">Include</span>' : '<span class="mu small">Skip</span>')}</td>
+      </tr>`).join('');
+
+    modal(`
+      <div class="row" style="margin-bottom:8px">
+        <div>
+          <h2>Preview Import: ${esc(fileName)}</h2>
+          <p class="mu small" style="margin:2px 0 0">Review validated mappings before saving to the database.</p>
+        </div>
+        <button type="button" class="modal-x" data-act="close" aria-label="Close">×</button>
+      </div>
+      <div class="acts" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <span class="chip">Total: <b>${counts.total}</b></span>
+        <span class="pill ok">Ready / New / Existing: <b>${counts.ready}</b></span>
+        ${counts.updates ? `<span class="pill pending-req">Update Required: <b>${counts.updates}</b></span>` : ''}
+        ${counts.invalid ? `<span class="pill er">Invalid / Conflict: <b>${counts.invalid}</b></span>` : ''}
+        ${counts.updates ? `<label class="ck plain" style="margin-left:auto"><input type="checkbox" id="lc_upd_all" ${counts.approvedUpdates === counts.updates ? 'checked' : ''}><span>Approve all ${counts.updates} assignment updates</span></label>` : ''}
+      </div>
+      <div class="tw" style="max-height:380px;overflow:auto">
+        <table>
+          <thead><tr><th>#</th><th>SDE Email</th><th>SDE Name</th><th>Company Name</th><th>L-Code</th><th>Current Mapping</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>${tbody}</tbody>
+        </table>
+      </div>
+      <div id="lc_preview_prog" class="mu small" style="margin-top:10px"></div>
+      <div class="row" style="justify-content:flex-end;gap:10px;margin-top:14px">
+        <button type="button" class="btn" data-act="close">Cancel</button>
+        <button type="button" class="btn pri" id="btn_confirm_lc_import" ${importableCount ? '' : 'disabled'}>Confirm Import (${importableCount} rows)</button>
+      </div>
+    `, 'lg');
+
+    document.querySelectorAll('input[data-lc-upd]').forEach(cb => {
+      cb.onchange = () => {
+        previewRows[+cb.dataset.lcUpd].allowReassign = cb.checked;
+        drawPreview();
+      };
+    });
+    if ($('#lc_upd_all')) {
+      $('#lc_upd_all').onchange = e => {
+        previewRows.forEach(r => { if (r.needsUpdate) r.allowReassign = e.target.checked; });
+        drawPreview();
+      };
+    }
+
+    const confirmBtn = $('#btn_confirm_lc_import');
+    if (confirmBtn) {
+      confirmBtn.onclick = async () => {
+        confirmBtn.disabled = true;
+        if ($('#lc_preview_prog')) $('#lc_preview_prog').textContent = 'Importing validated mappings… Please wait.';
+        const payload = previewRows.map(r => ({
+          email: r.email,
+          company: r.company,
+          lcode: r.lcode,
+          allow_reassign: !!r.allowReassign
+        }));
+        const res = await call('api_admin_bulk_lcode_import', { p_rows: payload });
+        if (!res || res.error) {
+          confirmBtn.disabled = false;
+          if ($('#lc_preview_prog')) $('#lc_preview_prog').textContent = '';
+          return;
+        }
+        document.querySelectorAll('.ov').forEach(el => el.remove());
+        O = await call('api_options') || O;
+        VIEWS.dir();
+        showLcodeImportSummary(res);
+      };
+    }
+  };
+  drawPreview();
+}
+
+function showLcodeImportSummary(res) {
+  const sdeRows = (res.sde_summary || []).map(s => `
+    <tr>
+      <td><b>${esc(s.name)}</b></td>
+      <td>${esc(s.email)}</td>
+      <td><b>${s.count}</b> (Total assigned: ${s.total_lcodes})</td>
+    </tr>`).join('');
+
+  const errs = res.error_rows || [];
+  modal(`
+    <div class="row" style="margin-bottom:10px">
+      <h2>Bulk Import Summary</h2>
+      <button type="button" class="modal-x" data-act="close" aria-label="Close">×</button>
+    </div>
+    <div class="summary-bar" style="flex-direction:column;gap:6px;margin-bottom:14px">
+      <div>Total Uploaded Rows: <b>${res.total}</b></div>
+      <div style="color:var(--ok)">${ico('check', 14)} Successfully Imported: <b>${res.imported}</b> (New Companies: <b>${res.new_companies}</b>, Assigned L-Codes: <b>${res.assigned_lcodes}</b>, Updated Assignments: <b>${res.updated_assignments}</b>)</div>
+      <div style="color:var(--wn)">${ico('alert', 14)} Skipped Rows: <b>${res.skipped}</b></div>
+      <div style="color:var(--er)">Failed Rows: <b>${res.failed}</b> (Invalid SDE Emails: <b>${res.invalid_sde}</b>)</div>
+    </div>
+    ${sdeRows ? `<h3 style="font-size:0.95rem;margin:12px 0 8px">SDE-wise Assignment Summary</h3>${table(['SDE Name', 'Email', 'Assigned L-Code Count'], sdeRows)}` : ''}
+    <div class="row" style="justify-content:flex-end;gap:10px;margin-top:14px">
+      ${errs.length ? `<button type="button" class="btn sm" id="btn_dl_lc_err_xlsx">${ico('spreadsheet', 14)} Error Report (.xlsx)</button>
+                       <button type="button" class="btn sm" id="btn_dl_lc_err_csv">${ico('file', 14)} Error Report (.csv)</button>` : ''}
+      <button type="button" class="btn pri" data-act="close">Done</button>
+    </div>
+  `, 'lg');
+
+  const dlErr = async type => {
+    if (!await ensureXLSX()) return toast('Could not load Excel library', true);
+    const out = errs.map(e => ({ 'SDE Email ID': e.email, 'Company Name': e.company, 'L-Code': e.lcode, 'Reason': e.reason }));
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(out);
+    XLSX.utils.book_append_sheet(wb, ws, 'Import Errors');
+    XLSX.writeFile(wb, `lcode_import_errors_${new Date().toISOString().slice(0, 10)}.${type}`);
+  };
+  if ($('#btn_dl_lc_err_xlsx')) $('#btn_dl_lc_err_xlsx').onclick = () => dlErr('xlsx');
+  if ($('#btn_dl_lc_err_csv')) $('#btn_dl_lc_err_csv').onclick = () => dlErr('csv');
+}
+
 /* ---------- views ---------- */
 const VIEWS = {
   async home() {
@@ -1089,11 +1376,13 @@ const VIEWS = {
       return;
     }
 
-    if (dirTab !== 'companies_lcodes' && dirTab !== 'mapping') dirTab = 'companies_lcodes';
+    const allowedDirTabs = me.role === 'admin' ? ['companies_lcodes', 'mapping', 'bulk_import'] : ['companies_lcodes', 'mapping'];
+    if (!allowedDirTabs.includes(dirTab)) dirTab = 'companies_lcodes';
 
     const subTabs = [
       ['companies_lcodes', `${ico('building', 15)} Companies & L-Codes (${O.companies.length})`],
-      ['mapping', `${ico('link', 15)} L-Code Mapping`]
+      ['mapping', `${ico('link', 15)} L-Code Mapping`],
+      ...(me.role === 'admin' ? [['bulk_import', `${ico('upload', 15)} Bulk Import`]] : [])
     ];
 
     let contentHtml = '';
@@ -1105,6 +1394,8 @@ const VIEWS = {
       contentHtml = (me.role === 'bm' && !hasPerm('companies.assign'))
         ? permissionDeniedCard('companies.assign')
         : renderMapping();
+    } else if (dirTab === 'bulk_import' && me.role === 'admin') {
+      contentHtml = renderDirBulkImport();
     }
 
     $('#main').innerHTML = `
@@ -1118,6 +1409,8 @@ const VIEWS = {
       if ($('#adm_co_q')) $('#adm_co_q').oninput = e => { adminCoQ = e.target.value.trim(); VIEWS.dir(); };
     } else if (dirTab === 'mapping') {
       if ($('#adm_map_q')) $('#adm_map_q').oninput = e => { adminMapQ = e.target.value.trim(); VIEWS.dir(); };
+    } else if (dirTab === 'bulk_import' && me.role === 'admin') {
+      bindDirBulkImportEvents();
     }
   },
   async sde_analytics() {
