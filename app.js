@@ -3,7 +3,116 @@ const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
 let me, O = {}, tab = '', F = {}, page = 0, rows = [], picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
-let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '';
+let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null;
+
+/* ---------- dynamic BM permissions ---------- */
+const IMPORTANT_PERMS = new Set(['calls.view', 'calls.respond', 'companies.view', 'users.view', 'users.edit', 'companies.delete']);
+const PERM_FALLBACK_NAMES = {
+  'companies.view': 'View Companies & L-Codes',
+  'companies.add': 'Add Company',
+  'companies.edit': 'Edit Company',
+  'companies.delete': 'Delete Company',
+  'lcodes.manage': 'Manage L-Codes',
+  'companies.assign': 'Assign Companies (Mapping)',
+  'users.view': 'View Staff Users',
+  'users.add': 'Add Staff Users',
+  'users.edit': 'Edit / Manage Staff Users',
+  'calls.view': 'View All Cancel Calls',
+  'calls.respond': 'Manage Call Status',
+  'calls.export': 'Export Calls',
+  'reports.view': 'View Reports & Analytics',
+  'settings.broadcast': 'Send Broadcast Alerts',
+  'settings.secret_key': 'Manage Secret Key',
+  'system.storage': 'Storage & System'
+};
+
+function permMeta(key) {
+  return (O.bm_perms || []).find(p => p.key === key) || {
+    key,
+    name: PERM_FALLBACK_NAMES[key] || key,
+    category: key === 'system.storage' ? 'System Management' : 'General',
+    enabled: false,
+    admin_only: key === 'system.storage'
+  };
+}
+
+function hasPerm(key) {
+  if (!me) return false;
+  if (me.role === 'admin') return true;
+  if (me.role !== 'bm') return false;
+  if (key === 'system.storage') return false;
+  const list = O.bm_perms || [];
+  if (!list.length) return false;
+  const p = list.find(x => x.key === key);
+  return !!(p && p.enabled && !p.admin_only);
+}
+
+function permissionDeniedCard(permKey) {
+  const p = permMeta(permKey);
+  if (p.admin_only || permKey === 'system.storage') {
+    return `<div class="nu card perm-denied-box">
+      <div class="perm-denied-icon">${ico('lock', 26)}</div>
+      <h2>Super Admin Only</h2>
+      <p class="mu" style="max-width:460px;margin:8px auto 0"><b>${esc(p.name)}</b> is permanently restricted to Super Admin only.</p>
+    </div>`;
+  }
+  const hasPending = (O.my_perm_requests || []).some(r => r.key === permKey && r.status === 'Pending');
+  return `<div class="nu card perm-denied-box">
+    <div class="perm-denied-icon">${ico('shield', 26)}</div>
+    <h2>Permission Required: ${esc(p.name)}</h2>
+    <p class="mu" style="max-width:480px;margin:8px auto 18px">You don't currently have permission to access this feature. You can request access from Admin.</p>
+    ${hasPending
+      ? `<span class="pill pending-req">${ico('clock', 14)} Request Pending Admin Approval</span>`
+      : `<button type="button" class="btn pri" data-act="req_perm" data-id="${esc(permKey)}">${ico('key', 14)} Request Permission</button>`}
+  </div>`;
+}
+
+function showPermissionDeniedModal(permKey) {
+  const p = permMeta(permKey);
+  if (p.admin_only || permKey === 'system.storage') {
+    modal(`<div class="perm-denied-box" style="padding:18px 8px">
+      <div class="perm-denied-icon">${ico('lock', 26)}</div>
+      <h2>Super Admin Only</h2>
+      <p class="mu" style="margin:8px auto 18px"><b>${esc(p.name)}</b> is permanently restricted to Super Admin only and cannot be requested.</p>
+      <button type="button" class="btn pri" data-act="close">OK</button>
+    </div>`);
+    return;
+  }
+  const hasPending = (O.my_perm_requests || []).some(r => r.key === permKey && r.status === 'Pending');
+  modal(`<div class="perm-denied-box" style="padding:16px 8px">
+    <div class="perm-denied-icon">${ico('shield', 26)}</div>
+    <h2>Permission Required</h2>
+    <p class="mu" style="margin:8px auto 14px">You don't currently have permission to access <b>${esc(p.name)}</b>. You can request access from Admin.</p>
+    ${hasPending
+      ? `<div style="margin-bottom:16px"><span class="pill pending-req">${ico('clock', 14)} Request already pending Admin review</span></div>
+         <button type="button" class="btn pri" data-act="close">Close</button>`
+      : `<div style="text-align:left;margin-bottom:14px">
+           <label class="l" for="req_perm_reason">Reason (optional)</label>
+           <input id="req_perm_reason" placeholder="Briefly explain why you need access…" maxlength="300">
+         </div>
+         <div class="acts" style="justify-content:center">
+           <button type="button" class="btn" data-act="close">Cancel</button>
+           <button type="button" class="btn pri" id="btn_send_perm_req">${ico('key', 14)} Request Permission</button>
+         </div>`}
+  </div>`);
+  const sendBtn = $('#btn_send_perm_req');
+  if (sendBtn) {
+    sendBtn.onclick = async () => {
+      sendBtn.disabled = true;
+      const reason = $('#req_perm_reason')?.value.trim() || '';
+      const r = await call('api_bm_permission_request', { p_key: permKey, p_reason: reason });
+      if (r && !r.error) {
+        document.querySelectorAll('.ov').forEach(el => el.remove());
+        toast('Permission request sent to Super Admin');
+        O = await call('api_options') || O;
+        if (tab && VIEWS[tab]) VIEWS[tab]();
+      } else {
+        sendBtn.disabled = false;
+      }
+    };
+  }
+}
+window.onPermissionDenied = showPermissionDeniedModal;
 
 const call = (fn, args = {}, quiet) => api(fn, { t: T, ...args }, quiet);
 const admin = (action, d = {}) => call('api_admin', { p_action: action, d });
@@ -65,6 +174,13 @@ function tabsFor() {
     ['sde_profile', 'SDE Profile']
   ];
   if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['dir', 'Companies & L-Codes']];
+  if (me.role === 'bm') {
+    const t = [];
+    if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) t.push(['manage', 'Manage']);
+    t.push(['records', 'Records']);
+    t.push(['dir', 'Companies & L-Codes']);
+    return t;
+  }
   return [['records', 'Records'], ['dir', 'Companies & L-Codes']];
 }
 function shell() {
@@ -588,6 +704,7 @@ async function doEsaExport(type, filter) {
 
 /* ---------- admin/staff general export ---------- */
 async function exportData(type) {
+  if (me?.role === 'bm' && !hasPerm('calls.export')) return showPermissionDeniedModal('calls.export');
   toast('Preparing export…');
   let all = [];
   for (let offset = 0; ; offset += 1000) {
@@ -952,12 +1069,19 @@ const VIEWS = {
       <div id="sde_drill_list">${callCards}</div>`;
   },
   async records() {
-    $('#main').innerHTML = filterCard() + `<div id="stats" class="grid"></div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>
-      <div class="nu card"><div class="row"><h2>Cancel Call Records</h2><div>${btn('export', 'Export CSV', 'csv')} ${btn('export', 'Export Excel', 'xlsx')}</div></div><div id="list"></div></div>`;
-    await Promise.all([load(), drawTrend()]);
+    if (me.role === 'bm' && !hasPerm('calls.view')) {
+      $('#main').innerHTML = permissionDeniedCard('calls.view');
+      return;
+    }
+    const canReport = me.role !== 'bm' || hasPerm('reports.view');
+    const canExport = me.role !== 'bm' || hasPerm('calls.export');
+    $('#main').innerHTML = filterCard()
+      + (canReport ? `<div id="stats" class="grid"></div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
+      + `<div class="nu card"><div class="row"><h2>Cancel Call Records</h2><div>${btn('export', canExport ? 'Export CSV' : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? 'Export Excel' : `${ico('lock', 13)} Export Excel`, 'xlsx')}</div></div><div id="list"></div></div>`;
+    await Promise.all(canReport ? [load(), drawTrend()] : [load()]);
   },
   async dir() {
-    if (me.role !== 'admin') {
+    if (me.role !== 'admin' && me.role !== 'bm') {
       $('#main').innerHTML = `<div class="nu card"><h2>Company Names and L-Codes</h2>${table(['Company Name', 'L-Codes', 'Count'], O.companies.map(c => {
         const l = O.lcodes.filter(x => x.company_id === c.id);
         return `<tr><td>${esc(c.name)}</td><td>${l.map(x => esc(x.lcode + (x.active ? '' : ' (inactive)'))).join('<br>') || '—'}</td><td>${l.length}</td></tr>`;
@@ -974,9 +1098,13 @@ const VIEWS = {
 
     let contentHtml = '';
     if (dirTab === 'companies_lcodes') {
-      contentHtml = renderCompaniesLcodes();
+      contentHtml = (me.role === 'bm' && !hasPerm('companies.view'))
+        ? permissionDeniedCard('companies.view')
+        : renderCompaniesLcodes();
     } else if (dirTab === 'mapping') {
-      contentHtml = renderMapping();
+      contentHtml = (me.role === 'bm' && !hasPerm('companies.assign'))
+        ? permissionDeniedCard('companies.assign')
+        : renderMapping();
     }
 
     $('#main').innerHTML = `
@@ -1218,6 +1346,15 @@ const VIEWS = {
       lcodesByCompany.get(l.company_id).push(l);
     });
 
+    const sdesByCompany = new Map();
+    (O.staff || []).filter(s => s.role === 'sde').forEach(s => {
+      const label = s.name || s.user_id;
+      (s.companies || []).forEach(cid => {
+        if (!sdesByCompany.has(cid)) sdesByCompany.set(cid, []);
+        if (label && !sdesByCompany.get(cid).includes(label)) sdesByCompany.get(cid).push(label);
+      });
+    });
+
     $('#main').innerHTML = `
       <div class="nu card">
         <div class="row">
@@ -1257,14 +1394,19 @@ const VIEWS = {
           ? lcs.map(l => `<span class="chip" style="margin:2px 4px 2px 0;display:inline-block"><b>${esc(l.lcode)}</b>${l.active ? '' : ' <em class="mu">(inactive)</em>'}</span>`).join(' ')
           : '<span class="mu">No L-Codes registered yet</span>';
 
+        const sdeNames = [...(sdesByCompany.get(co.id) || [])];
+        const myLabel = me.name || me.user_id;
+        if (!sdeNames.length && myLabel) sdeNames.push(myLabel);
+        const sdeCount = sdeNames.length;
+
         return `<tr>
           <td style="vertical-align:top"><b>${esc(co.name)}</b></td>
           <td style="vertical-align:top">${lcsList}</td>
-          <td style="vertical-align:top"><b>${lcs.length}</b></td>
+          <td style="vertical-align:top"><span class="chip" title="${esc(sdeNames.join(', '))}">${ico('users', 13)} <b>${sdeCount}</b> ${sdeCount === 1 ? 'SDE' : 'SDEs'}</span></td>
         </tr>`;
       }).join('');
 
-      $('#sde_companies_list').innerHTML = table(['Company Name', 'Associated L-Codes', 'L-Codes Count'], rowsHtml);
+      $('#sde_companies_list').innerHTML = table(['Company Name', 'Associated L-Codes', 'SDEs Selected'], rowsHtml);
     };
     drawCompanyCards();
 
@@ -1327,18 +1469,37 @@ const VIEWS = {
       <button class="btn pri">Update Password</button></form>`;
   },
   async manage() {
-    if (me.role !== 'admin') return;
-    if (adminTab !== 'staff' && adminTab !== 'announce' && adminTab !== 'system') adminTab = 'staff';
+    if (me.role !== 'admin' && me.role !== 'bm') return;
+    const allowedTabs = me.role === 'admin'
+      ? ['staff', 'announce', 'bm_access', 'bm_requests', 'system']
+      : ['staff', 'announce'];
+    if (!allowedTabs.includes(adminTab)) adminTab = 'staff';
 
+    if (me.role === 'admin' && (adminTab === 'bm_access' || adminTab === 'bm_requests')) {
+      bmPermsData = await call('api_bm_permissions_get') || bmPermsData;
+      if (bmPermsData?.permissions) O.bm_perms = bmPermsData.permissions;
+      if (bmPermsData?.requests) {
+        O.pending_perm_requests = bmPermsData.requests.filter(r => r.status === 'Pending').length;
+      }
+    }
+
+    const pendingReqCount = Number(O.pending_perm_requests || 0);
     const subTabs = [
       ['staff', `${ico('users', 15)} Staff Accounts (${O.staff.length})`],
       ['announce', `${ico('megaphone', 15)} Broadcast`],
-      ['system', `${ico('settings', 15)} Storage & System`]
+      ...(me.role === 'admin' ? [
+        ['bm_access', `${ico('shield', 15)} BM Access Management`],
+        ['bm_requests', `${ico('key', 15)} BM Permission Requests${pendingReqCount ? `<span class="tab-badge">${pendingReqCount}</span>` : ''}`],
+        ['system', `${ico('settings', 15)} Storage & System`]
+      ] : [])
     ];
 
     let contentHtml = '';
 
     if (adminTab === 'staff') {
+      if (me.role === 'bm' && !hasPerm('users.view')) {
+        contentHtml = permissionDeniedCard('users.view');
+      } else {
       const q = adminStaffQ.toLowerCase();
       const filteredStaff = (O.staff || []).filter(s => {
         if (adminStaffRole && s.role !== adminStaffRole) return false;
@@ -1347,6 +1508,7 @@ const VIEWS = {
         if (q && !((s.name || '').toLowerCase().includes(q) || s.user_id.toLowerCase().includes(q))) return false;
         return true;
       });
+      const canSeeSecret = me.role === 'admin' || hasPerm('settings.secret_key');
 
       contentHtml = `
         <div class="nu card">
@@ -1357,13 +1519,13 @@ const VIEWS = {
               <button type="button" class="btn sm pri" data-act="open_add_staff">+ Create Staff Account</button>
             </div>
           </div>
-          <div class="row" style="margin:12px 0 14px 0;background:var(--card-bg,#f4f7fb);padding:10px 14px;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          ${canSeeSecret ? `<div class="row" style="margin:12px 0 14px 0;background:var(--card-bg,#f4f7fb);padding:10px 14px;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div>
               <b>${ico('key', 14)} Registration Secret Key:</b> <code style="font-size:0.95rem;background:rgba(0,0,0,0.06);padding:2px 8px;border-radius:6px;font-weight:700">${esc(O.staff_secret || 'BLUESTAR2026')}</code>
               <span class="mu small" style="margin-left:8px">(Share this with new SDE/BM users to register)</span>
             </div>
             <button type="button" class="btn sm" data-act="edit_staff_secret">${ico('edit', 14)} Change Secret Key</button>
-          </div>
+          </div>` : ''}
           <div class="row" style="margin-bottom:14px;gap:10px">
             <input id="adm_st_q" value="${esc(adminStaffQ)}" placeholder="Search by name or ID…" style="max-width:260px">
             <select id="adm_st_role" style="max-width:180px">
@@ -1415,7 +1577,11 @@ const VIEWS = {
             </table>
           </div>
         </div>`;
+      }
     } else if (adminTab === 'announce') {
+      if (me.role === 'bm' && !hasPerm('settings.broadcast')) {
+        contentHtml = permissionDeniedCard('settings.broadcast');
+      } else {
       contentHtml = `
         <div class="nu card" style="max-width:700px">
           <h2>Send Announcement Broadcast</h2>
@@ -1437,7 +1603,12 @@ const VIEWS = {
             <button class="btn pri">${ico('megaphone', 15)} Send Broadcast Announcement</button>
           </form>
         </div>`;
-    } else if (adminTab === 'system') {
+      }
+    } else if (adminTab === 'bm_access' && me.role === 'admin') {
+      contentHtml = renderBmAccess();
+    } else if (adminTab === 'bm_requests' && me.role === 'admin') {
+      contentHtml = renderBmRequests();
+    } else if (adminTab === 'system' && me.role === 'admin') {
       contentHtml = `
         <div class="nu card">
           <div class="row">
@@ -1468,8 +1639,8 @@ const VIEWS = {
     $('#main').innerHTML = `
       <div class="nu card" style="padding:16px 22px;margin-bottom:18px">
         <div class="row" style="margin:0">
-          <h2>Super Admin Center</h2>
-          <span class="chip">System Administration</span>
+          <h2>${me.role === 'admin' ? 'Super Admin Center' : 'Branch Manager (BM) Center'}</h2>
+          <span class="chip">${me.role === 'admin' ? 'System Administration' : 'BM Administration'}</span>
         </div>
       </div>
       <div class="tabs" style="margin-bottom:18px">
@@ -1487,7 +1658,11 @@ const VIEWS = {
         const rem = 300 - e.target.value.length;
         if ($('#ann_chars')) $('#ann_chars').textContent = rem + ' characters remaining';
       };
-    } else if (adminTab === 'system') {
+    } else if (adminTab === 'bm_access') {
+      if ($('#adm_perm_q')) $('#adm_perm_q').oninput = e => { adminPermQ = e.target.value; $('#adm_view').innerHTML = renderBmAccess(); bindBmAccessEvents(); };
+      if ($('#adm_perm_cat')) $('#adm_perm_cat').onchange = e => { adminPermCat = e.target.value; $('#adm_view').innerHTML = renderBmAccess(); bindBmAccessEvents(); };
+      bindBmAccessEvents();
+    } else if (adminTab === 'system' && me.role === 'admin') {
       loadStorageStats();
     }
   }
@@ -1504,6 +1679,151 @@ async function loadStorageStats() {
       ${statCard('sessions', 'Active Sessions', s.sessions ?? '—')}
     `;
   }
+}
+
+function renderBmAccess() {
+  const perms = (bmPermsData?.permissions || O.bm_perms || []);
+  const reqs = bmPermsData?.requests || [];
+  const pendingByKey = new Set(reqs.filter(r => r.status === 'Pending').map(r => r.permission_key));
+  const cats = [...new Set(perms.map(p => p.category))];
+  const q = (adminPermQ || '').toLowerCase().trim();
+
+  const filtered = perms.filter(p => {
+    if (adminPermCat && p.category !== adminPermCat) return false;
+    if (q && !(p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q) || p.key.toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  const grouped = new Map();
+  filtered.forEach(p => {
+    if (!grouped.has(p.category)) grouped.set(p.category, []);
+    grouped.get(p.category).push(p);
+  });
+
+  const groupsHtml = [...grouped.entries()].map(([cat, list]) => `
+    <div class="perm-group">
+      <div class="perm-group-head">
+        <span>${esc(cat)}</span>
+        <span class="mu small">${list.length} ${list.length === 1 ? 'feature' : 'features'}</span>
+      </div>
+      ${list.map(p => {
+        const currentVal = Object.prototype.hasOwnProperty.call(pendingPermChanges, p.key) ? pendingPermChanges[p.key] : !!p.enabled;
+        const isLocked = !!p.admin_only || p.key === 'system.storage';
+        const hasPending = pendingByKey.has(p.key);
+        const statusPill = isLocked
+          ? `<span class="pill locked">${ico('lock', 12)} LOCKED - ADMIN ONLY</span>`
+          : (currentVal
+            ? `<span class="pill ok">Enabled</span>`
+            : `<span class="pill er">Disabled</span>`);
+        const pendingPill = hasPending ? `<span class="pill pending-req">${ico('clock', 12)} Pending Request</span>` : '';
+        const metaTxt = p.updated_at
+          ? `Last updated: ${ft(p.updated_at)}${p.updated_by ? ' by ' + esc(p.updated_by) : ''}`
+          : 'Default setting';
+        return `
+          <div class="perm-row">
+            <div class="perm-info">
+              <div class="perm-title">${esc(p.name)} ${statusPill} ${pendingPill}</div>
+              <div class="perm-desc">${esc(p.description || '')}</div>
+              <div class="perm-meta">${metaTxt}</div>
+            </div>
+            <div class="perm-ctrl">
+              ${isLocked
+                ? `<span class="mu small" style="font-weight:600">Admin Only</span>`
+                : `<label class="perm-switch" title="Toggle ${esc(p.name)} for all BM users">
+                     <input type="checkbox" data-perm-key="${esc(p.key)}" ${currentVal ? 'checked' : ''}>
+                     <span class="perm-slider"></span>
+                   </label>`}
+            </div>
+          </div>`;
+      }).join('')}
+    </div>
+  `).join('');
+
+  const changeCount = Object.keys(pendingPermChanges).length;
+  return `
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>BM Access Management (Global BM Role)</h2>
+          <p class="mu small" style="margin:4px 0 0">Changes apply immediately to <b>all BM users</b> in real time. Storage &amp; System is permanently locked for Super Admin only.</p>
+        </div>
+      </div>
+      <div class="row" style="margin:16px 0 14px 0;gap:10px">
+        <input id="adm_perm_q" value="${esc(adminPermQ)}" placeholder="Search permissions…" style="max-width:280px">
+        <select id="adm_perm_cat" style="max-width:240px">
+          <option value="">All Categories</option>
+          ${cats.map(c => `<option value="${esc(c)}" ${adminPermCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        </select>
+      </div>
+      ${groupsHtml || empty('No permissions match your filter.')}
+      ${changeCount ? `
+        <div class="perm-save-bar">
+          <span><b>${changeCount}</b> unsaved permission ${changeCount === 1 ? 'change' : 'changes'}</span>
+          <div class="acts">
+            <button type="button" class="btn sm" data-act="bm_perm_discard">Discard</button>
+            <button type="button" class="btn sm pri" data-act="bm_perm_save">Save Changes</button>
+          </div>
+        </div>` : ''}
+    </div>`;
+}
+
+function bindBmAccessEvents() {
+  document.querySelectorAll('input[data-perm-key]').forEach(el => {
+    el.onchange = () => {
+      const key = el.dataset.permKey;
+      const orig = !!(O.bm_perms || []).find(p => p.key === key)?.enabled;
+      if (el.checked === orig) delete pendingPermChanges[key];
+      else pendingPermChanges[key] = el.checked;
+      $('#adm_view').innerHTML = renderBmAccess();
+      bindBmAccessEvents();
+      if ($('#adm_perm_q')) $('#adm_perm_q').oninput = e => { adminPermQ = e.target.value; $('#adm_view').innerHTML = renderBmAccess(); bindBmAccessEvents(); };
+      if ($('#adm_perm_cat')) $('#adm_perm_cat').onchange = e => { adminPermCat = e.target.value; $('#adm_view').innerHTML = renderBmAccess(); bindBmAccessEvents(); };
+    };
+  });
+}
+
+function renderBmRequests() {
+  const reqs = bmPermsData?.requests || [];
+  const pendingCount = reqs.filter(r => r.status === 'Pending').length;
+  const rowsHtml = reqs.map(r => {
+    const statusCls = r.status === 'Pending' ? 'Pending' : (r.status === 'Approved' ? 'Approved' : 'Rejected');
+    const actions = r.status === 'Pending'
+      ? `<div class="acts">
+           ${btn('bm_req_approve', 'Approve', r.id, 'ok')}
+           ${btn('bm_req_reject', 'Reject', r.id, 'no')}
+         </div>`
+      : (r.status === 'Approved'
+        ? `<div class="acts" style="flex-wrap:wrap;gap:6px">
+             ${btn('bm_req_revoke', 'Revoke Approval', r.id, 'no')}
+             <span class="mu small">${r.reviewed_at ? ft(r.reviewed_at) : 'Approved'}${r.reviewed_by ? ' by ' + esc(r.reviewed_by) : ''}</span>
+           </div>`
+        : `<span class="mu small">${r.reviewed_at ? ft(r.reviewed_at) : 'Reviewed'}${r.reviewed_by ? ' by ' + esc(r.reviewed_by) : ''}</span>`);
+    return `<tr>
+      <td><b>${esc(r.bm_name)}</b><div class="mu small">${esc(r.bm_uid)}</div></td>
+      <td><b>${esc(r.permission_name)}</b><div class="mu small">${esc(r.category)}</div></td>
+      <td>${r.reason ? esc(r.reason) : '<span class="mu">—</span>'}</td>
+      <td>${ft(r.requested_at)}</td>
+      <td><span class="bd ${statusCls}">${esc(r.status)}</span></td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join('');
+
+  return `
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>BM Permission Requests</h2>
+          <p class="mu small" style="margin:4px 0 0">Review access requests from Branch Managers.</p>
+        </div>
+        <span class="chip">${pendingCount} Pending</span>
+      </div>
+      <div class="nu card" style="padding:10px 14px;margin:14px 0;border-left:4px solid var(--primary);background:#f8fafc">
+        <b>Note:</b> Approving a request enables that permission <b>globally for all BM users</b>, not only the requesting BM. You can change any permission later in <b>BM Access Management</b>.
+      </div>
+      ${reqs.length
+        ? table(['BM Name', 'Requested Feature', 'Reason', 'Request Date', 'Status', 'Actions'], rowsHtml)
+        : empty('No BM permission requests yet.')}
+    </div>`;
 }
 
 async function drawTrend() {
@@ -1583,7 +1903,7 @@ async function refreshCalls() {
 }
 
 /* Many pings close together become one refresh, and refreshes never overlap */
-const want = { notes: false, calls: false };
+const want = { notes: false, calls: false, perms: false };
 let queued = null, running = false;
 function queue(...what) {
   what.forEach(k => want[k] = true);
@@ -1591,14 +1911,23 @@ function queue(...what) {
 }
 async function runQueue() {
   queued = null; running = true;
-  const { notes: n, calls: c } = want;
-  want.notes = want.calls = false;
+  const { notes: n, calls: c, perms: p } = want;
+  want.notes = want.calls = want.perms = false;
   try {
     if (n) await fetchNotes();
+    if (p && me && me.role !== 'esa') {
+      O = await call('api_options', {}, true) || O;
+      if (me.role === 'bm' || me.role === 'admin') {
+        const availableTabs = tabsFor().map(t => t[0]);
+        if (!availableTabs.includes(tab)) tab = availableTabs[0];
+        shell();
+        if (VIEWS[tab]) await VIEWS[tab]();
+      }
+    }
     if (c) await refreshCalls();
   } finally {
     running = false;
-    if (want.notes || want.calls) queue();
+    if (want.notes || want.calls || want.perms) queue();
   }
 }
 
@@ -1628,6 +1957,7 @@ function syncRealtime() {
     const ch = realtime.channel(topic)
       .on('broadcast', { event: 'note' }, () => queue('notes'))
       .on('broadcast', { event: 'calls' }, () => queue('calls'))
+      .on('broadcast', { event: 'perms' }, () => queue('perms'))
       .subscribe(status => {
         if (status === 'SUBSCRIBED') {
           joined.add(topic);
@@ -1846,12 +2176,71 @@ const ACTIONS = {
     drawCompanies();
     if ($('#cq')) $('#cq').oninput = drawCompanies;
   },
-  adm_tab: id => { adminTab = id; VIEWS.manage(); },
+  adm_tab: id => {
+    if (me?.role !== 'admin' && (id === 'system' || id === 'bm_access' || id === 'bm_requests')) {
+      return showPermissionDeniedModal('system.storage');
+    }
+    adminTab = id;
+    VIEWS.manage();
+  },
+  req_perm: id => showPermissionDeniedModal(id),
+  bm_perm_discard: () => {
+    pendingPermChanges = {};
+    VIEWS.manage();
+  },
+  bm_perm_save: async () => {
+    const keys = Object.keys(pendingPermChanges);
+    if (!keys.length) return;
+    const disablingImportant = keys.filter(k => pendingPermChanges[k] === false && IMPORTANT_PERMS.has(k));
+    if (disablingImportant.length) {
+      const names = disablingImportant.map(k => permMeta(k).name).join(', ');
+      if (!await ask(`Disable important BM permissions (${names})? All BM users will immediately lose access.`, { ok: 'Confirm Disable' })) return;
+    }
+    const r = await call('api_bm_permissions_save', { p_changes: pendingPermChanges });
+    if (!r || r.error) return;
+    pendingPermChanges = {};
+    toast('BM permissions updated globally');
+    O = await call('api_options') || O;
+    VIEWS.manage();
+  },
+  bm_req_approve: async id => {
+    const req = (bmPermsData?.requests || []).find(x => x.id === id);
+    const msg = req
+      ? `Approve "${req.permission_name}"? This will enable the permission globally for ALL BM users.`
+      : 'Approve this permission request? This will enable it globally for all BM users.';
+    if (!await ask(msg, { ok: 'Approve Globally' })) return;
+    const r = await call('api_bm_permission_review', { p_request_id: id, p_approve: true });
+    if (!r || r.error) return;
+    toast('Request approved and permission enabled for all BM users');
+    O = await call('api_options') || O;
+    VIEWS.manage();
+  },
+  bm_req_reject: async id => {
+    if (!await ask('Reject this permission request? Current BM permissions will remain unchanged.', { ok: 'Reject' })) return;
+    const r = await call('api_bm_permission_review', { p_request_id: id, p_approve: false });
+    if (!r || r.error) return;
+    toast('Permission request rejected');
+    O = await call('api_options') || O;
+    VIEWS.manage();
+  },
+  bm_req_revoke: async id => {
+    const req = (bmPermsData?.requests || []).find(x => x.id === id);
+    const msg = req
+      ? `Revoke approval for "${req.permission_name}"? This will disable the permission globally for ALL BM users immediately.`
+      : 'Revoke this approval? This will disable the permission globally for all BM users.';
+    if (!await ask(msg, { ok: 'Revoke Approval' })) return;
+    const r = await call('api_bm_permission_revoke', { p_request_id: id });
+    if (!r || r.error) return;
+    toast('Approval revoked and permission disabled for all BM users');
+    O = await call('api_options') || O;
+    VIEWS.manage();
+  },
   adm_filter_pending: () => { adminStaffStatus = 'pending'; adminTab = 'staff'; VIEWS.manage(); },
   adm_lc_prev: () => { if (adminLcPage > 0) { adminLcPage--; VIEWS.manage(); } },
   adm_lc_next: () => { adminLcPage++; VIEWS.manage(); },
   adm_refresh_storage: () => loadStorageStats(),
   open_add_staff: () => {
+    if (me?.role === 'bm' && !hasPerm('users.add')) return showPermissionDeniedModal('users.add');
     modal(`<h2>Create Staff Account</h2>
       <form class="frm" data-form="staff_add">
         <div><label class="l" for="st_name">Full Name</label><input id="st_name" name="name" placeholder="e.g. Rahul Sharma" maxlength="60"></div>
@@ -1860,7 +2249,7 @@ const ACTIONS = {
         <div><label class="l" for="st_role">Role *</label><select id="st_role" name="role">
           <option value="sde">SDE (Service Delivery Executive)</option>
           <option value="bm">BM (Branch Manager)</option>
-          <option value="admin">Super Admin</option>
+          ${me?.role === 'admin' ? '<option value="admin">Super Admin</option>' : ''}
         </select></div>
         <div class="full row" style="margin-top:16px;justify-content:flex-end;gap:10px">
           <button type="button" class="btn" data-act="close">Cancel</button>
@@ -1869,8 +2258,10 @@ const ACTIONS = {
       </form>`);
   },
   open_edit_staff: id => {
+    if (me?.role === 'bm' && !hasPerm('users.edit')) return showPermissionDeniedModal('users.edit');
     const s = O.staff.find(x => x.id === id);
     if (!s) return;
+    if (me?.role === 'bm' && s.role === 'admin') return toast('Only Super Admin can modify Super Admin accounts', true);
     const isSelf = s.id === me.id;
     modal(`<h2>Edit Staff Account (${esc(s.user_id)})</h2>
       <form class="frm" data-form="staff_edit">
@@ -1881,9 +2272,9 @@ const ACTIONS = {
           <select id="ed_role" name="role" ${isSelf ? 'disabled' : ''}>
             <option value="sde" ${s.role === 'sde' ? 'selected' : ''}>SDE</option>
             <option value="bm" ${s.role === 'bm' ? 'selected' : ''}>BM</option>
-            <option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Super Admin</option>
+            ${me?.role === 'admin' ? `<option value="admin" ${s.role === 'admin' ? 'selected' : ''}>Super Admin</option>` : ''}
           </select>
-          ${isSelf ? '<input type="hidden" name="role" value="admin">' : ''}
+          ${isSelf ? `<input type="hidden" name="role" value="${esc(s.role)}">` : ''}
         </div>
         <div class="full row" style="margin-top:16px;justify-content:flex-end;gap:10px">
           <button type="button" class="btn" data-act="close">Cancel</button>
@@ -1892,6 +2283,7 @@ const ACTIONS = {
       </form>`);
   },
   staff_delete: async id => {
+    if (me?.role === 'bm' && !hasPerm('users.edit')) return showPermissionDeniedModal('users.edit');
     const s = O.staff.find(x => x.id === id);
     if (!s) return;
     const msg = `Permanently delete staff account "${s.name ? s.name + ' (' + s.user_id + ')' : s.user_id}"?`;
@@ -1900,6 +2292,7 @@ const ACTIONS = {
     }
   },
   edit_staff_secret: async () => {
+    if (me?.role === 'bm' && !hasPerm('settings.secret_key')) return showPermissionDeniedModal('settings.secret_key');
     const cur = O.staff_secret || 'BLUESTAR2026';
     const k = await ask('Set new Staff Registration Secret Key (Security Code)', { input: true, value: cur, ok: 'Update Key' });
     if (k && k.trim()) {
@@ -1911,6 +2304,7 @@ const ACTIONS = {
     }
   },
   open_map_sde: id => {
+    if (me?.role === 'bm' && !hasPerm('companies.assign')) return showPermissionDeniedModal('companies.assign');
     const s = O.staff.find(x => x.id === id);
     if (!s) return;
     const assignedIds = new Set(Array.isArray(s.companies) ? s.companies.map(String) : (s.id === me.id && O.mine ? O.mine.map(String) : []));
@@ -2030,6 +2424,7 @@ const ACTIONS = {
     };
   },
   open_add_company: () => {
+    if (me?.role === 'bm' && !hasPerm('companies.add')) return showPermissionDeniedModal('companies.add');
     modal(`<h2>Add Company &amp; L-Code</h2>
       <form class="frm" data-form="company_add">
         <div><label class="l" for="ac_name">Company Name *</label><input id="ac_name" name="name" placeholder="e.g. Jupiter Air System" required maxlength="100"></div>
@@ -2041,6 +2436,7 @@ const ACTIONS = {
       </form>`);
   },
   open_edit_company: id => {
+    if (me?.role === 'bm' && !hasPerm('companies.edit')) return showPermissionDeniedModal('companies.edit');
     const c = O.companies.find(x => x.id === id);
     if (!c) return;
     const lcs = (O.lcodes || []).filter(x => x.company_id === c.id);
@@ -2120,6 +2516,7 @@ const ACTIONS = {
     if (n) manage('company_rename', { id, value: n }, 'Company renamed');
   },
   company_delete: async id => {
+    if (me?.role === 'bm' && !hasPerm('companies.delete')) return showPermissionDeniedModal('companies.delete');
     const c = O.companies.find(x => x.id === id);
     if (!c) return;
     const l = (O.lcodes || []).find(x => x.company_id === c.id);
