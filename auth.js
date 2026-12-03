@@ -22,8 +22,8 @@ const VIEWS = {
     'ESA Registration',
     'Register once with your primary L-Code and Company name.',
     field('lcode', 'Primary L-Code *', 'required maxlength="30" autocapitalize="characters" placeholder="e.g. L123"')
-      + field('company', 'Company Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
-      + '<button class="btn pri">Register ESA</button>',
+    + field('company', 'Company Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
+    + '<button class="btn pri">Register ESA</button>',
     '<a href="index.html">Already registered? ESA Login</a><a href="staff_register.html" style="margin-top:6px;opacity:0.85">Staff Registration (SDE / BM) →</a>'
   ],
   register: () => VIEWS.esa_register(),
@@ -33,10 +33,10 @@ const VIEWS = {
         'Reset Staff Password',
         'Enter your Login ID and Secret Key to set a new password.',
         field('uid', 'Login ID *', 'required maxlength="40" autocomplete="username" placeholder="e.g. rahul@bluestar.com"')
-          + field('secret', 'Secret Key (Security Code) *', 'type="password" required placeholder="Enter Secret Key from Admin"')
-          + field('pass', 'New Password (6+ characters) *', 'type="password" required minlength="6" autocomplete="new-password"')
-          + field('pass2', 'Confirm New Password *', 'type="password" required autocomplete="new-password"')
-          + '<button class="btn pri">Reset Password</button>',
+        + field('secret', 'Secret Key (Security Code) *', 'type="password" required placeholder="Enter Secret Key from Admin"')
+        + field('pass', 'New Password (6+ characters) *', 'type="password" required minlength="6" autocomplete="new-password"')
+        + field('pass2', 'Confirm New Password *', 'type="password" required autocomplete="new-password"')
+        + '<button class="btn pri">Reset Password</button>',
         '<a href="#login" id="back_login" style="font-weight:600">← Back to Staff Login</a><a href="index.html" style="opacity:0.85">ESA Login</a>'
       ];
     }
@@ -44,27 +44,27 @@ const VIEWS = {
       'Staff Login',
       'For SDE, BM and Super Admin.',
       field('uid', 'Login ID', 'required autocomplete="username" placeholder="e.g. rahul@bluestar.com or admin"')
-        + field('pass', 'Password', 'type="password" required autocomplete="current-password"')
-        + keepBox
-        + '<button class="btn pri">Login</button>',
-      '<a href="#forgot" id="to_forgot" style="font-weight:600;color:var(--pri,#0b6bcb)">🔑 Forgot Password? (Use Secret Key)</a>'
-        + '<a href="staff_register.html">New SDE / BM? Register Staff Account</a>'
-        + '<a href="index.html" style="margin-top:6px;opacity:0.85">← Switch to ESA Login</a>'
+      + field('pass', 'Password', 'type="password" required autocomplete="current-password"')
+      + keepBox
+      + '<button class="btn pri">Login</button>',
+      '<a href="#forgot" id="to_forgot" style="font-weight:600;color:var(--pri,#0b6bcb)">' + ico('key', 14) + ' Forgot Password? (Use Secret Key)</a>'
+      + '<a href="staff_register.html">New SDE / BM? Register Staff Account</a>'
+      + '<a href="index.html" style="margin-top:6px;opacity:0.85">← Switch to ESA Login</a>'
     ];
   },
   staff_register: () => [
     'Staff Registration',
     'Register as SDE or BM using the Secret Key provided by Super Admin.',
     field('name', 'Full Name *', 'required maxlength="60" autocomplete="name" placeholder="e.g. Rahul Sharma"')
-      + '<label class="l" for="role">Staff Role *</label><select id="role" style="margin-bottom:14px"><option value="sde">SDE (Service Delivery Executive)</option><option value="bm">BM (Branch Manager)</option></select>'
-      + field('uid', 'Login ID *', 'required maxlength="40" autocomplete="username" placeholder="e.g. rahul@bluestar.com"')
-      + field('secret', 'Secret Key (Security Code) *', 'type="password" required placeholder="Enter Secret Key from Admin"')
-      + field('pass', 'Password (6+ characters) *', 'type="password" required minlength="6" autocomplete="new-password"')
-      + field('pass2', 'Confirm Password *', 'type="password" required autocomplete="new-password"')
-      + '<button class="btn pri">Register Staff</button>',
+    + '<label class="l" for="role">Staff Role *</label><select id="role" style="margin-bottom:14px"><option value="sde">SDE (Service Delivery Executive)</option><option value="bm">BM (Branch Manager)</option></select>'
+    + field('uid', 'Login ID *', 'required maxlength="40" autocomplete="username" placeholder="e.g. rahul@bluestar.com"')
+    + field('secret', 'Secret Key (Security Code) *', 'type="password" required placeholder="Enter Secret Key from Admin"')
+    + field('pass', 'Password (6+ characters) *', 'type="password" required minlength="6" autocomplete="new-password"')
+    + field('pass2', 'Confirm Password *', 'type="password" required autocomplete="new-password"')
+    + '<button class="btn pri">Register Staff</button>',
     '<a href="staff.html">Already registered? Staff Login</a>'
-      + '<a href="staff.html#forgot">Forgot Password?</a>'
-      + '<a href="index.html" style="margin-top:6px;opacity:0.85">← ESA Portal</a>'
+    + '<a href="staff.html#forgot">Forgot Password?</a>'
+    + '<a href="index.html" style="margin-top:6px;opacity:0.85">← ESA Portal</a>'
   ]
 };
 

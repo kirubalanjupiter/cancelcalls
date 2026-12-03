@@ -71,7 +71,7 @@ function shell() {
   const label = me.role === 'esa' ? `${me.company} · ${me.lcode}` : `${me.name} (${RN[me.role]})`;
   $('#app').innerHTML = `<div class="wrap">
     <header class="nu bar"><div class="brand"><img src="logo.svg" alt="Blue Star"><h1>Cancel Call Management</h1></div>
-    <div class="acts"><span class="chip">${esc(label)}</span><button class="btn sm bell" data-act="notes" id="bell">🔔 Alerts</button>${btn('logout', 'Logout')}</div></header>
+    <div class="acts"><span class="chip">${esc(label)}</span><button class="btn sm bell" data-act="notes" id="bell">${ico('bell', 14)} Alerts</button>${btn('logout', 'Logout')}</div></header>
     <nav class="tabs">${tabsFor().map(([k, l]) => `<button class="btn ${k === tab ? 'on' : ''}" data-act="tab" data-id="${k}">${l}</button>`).join('')}</nav>
     <main id="main"></main></div>`;
   drawBell();
@@ -255,12 +255,12 @@ function openBulkImport() {
   const html = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
       <h2>Bulk Import Cancel Calls</h2>
-      <button type="button" class="btn sm" data-act="sample_template">📄 Download Sample Template</button>
+      <button type="button" class="btn sm" data-act="sample_template">${ico('file', 14)} Download Sample Template</button>
     </div>
     <p class="mu small">Upload Excel (.xlsx, .xls) or CSV. Ticket Number and Remarks are mandatory. Created Date is optional (automatically extracted from Ticket Number if empty).</p>
     <div class="dropzone" id="dz">
       <input type="file" id="import_file" accept=".xlsx,.xls,.csv" style="display:none">
-      <p style="margin:0;pointer-events:none">📁 <b>Click to select</b> or drag & drop Excel / CSV file here</p>
+      <p style="margin:0;pointer-events:none">${ico('folder', 16)} <b>Click to select</b> or drag & drop Excel / CSV file here</p>
     </div>
     <div id="import_view"></div>
   `;
@@ -400,7 +400,7 @@ function renderImportPreview() {
   const actions = `
     <div class="row" style="margin-top:14px;justify-content:space-between">
       <div>
-        ${failed > 0 ? `<button type="button" class="btn sm" id="dl_errors">📥 Download ${failed} Error Rows</button>` : ''}
+        ${failed > 0 ? `<button type="button" class="btn sm" id="dl_errors">${ico('download', 14)} Download ${failed} Error Rows</button>` : ''}
       </div>
       <div>
         <button type="button" class="btn" data-act="close">Cancel</button>
@@ -457,7 +457,7 @@ async function submitBulkImport() {
     <div class="summary-bar" style="flex-direction:column;gap:8px">
       <div>Total Records: <b>${result.total}</b></div>
       <div style="color:var(--ok)">✓ Successfully Imported: <b>${result.inserted}</b></div>
-      <div style="color:var(--wn)">⚠ Duplicate Records Skipped: <b>${result.duplicates}</b></div>
+      <div style="color:var(--wn)">${ico('alert', 14)} Duplicate Records Skipped: <b>${result.duplicates}</b></div>
       <div style="color:var(--er)">✗ Failed Records: <b>${result.failed}</b></div>
       ${result.dup_tickets?.length ? `<div class="mu small">Duplicate tickets: ${esc(result.dup_tickets.slice(0, 5).join(', '))}${result.dup_tickets.length > 5 ? '…' : ''}</div>` : ''}
     </div>
@@ -496,8 +496,8 @@ function openEsaExport() {
     <div class="summary-bar" style="align-items:center;justify-content:space-between">
       <div>Total Matching Records: <b id="exp_count">Loading…</b></div>
       <div class="acts">
-        <button type="button" class="btn sm pri" id="btn_exp_xlsx">📊 Export to Excel (.xlsx)</button>
-        <button type="button" class="btn sm" id="btn_exp_csv">📄 Export to CSV</button>
+        <button type="button" class="btn sm pri" id="btn_exp_xlsx">${ico('spreadsheet', 14)} Export to Excel (.xlsx)</button>
+        <button type="button" class="btn sm" id="btn_exp_csv">${ico('file', 14)} Export to CSV</button>
       </div>
     </div>
   `;
@@ -770,7 +770,7 @@ const VIEWS = {
       <form class="nu card" id="newcall">
         <div class="row">
           <h2>New Cancel Call</h2>
-          <button type="button" class="btn sm" data-act="bulk_import">📥 Bulk Import</button>
+          <button type="button" class="btn sm" data-act="bulk_import">${ico('upload', 14)} Bulk Import</button>
         </div>
         <div class="frm">
           <div><label class="l">Company Name</label><input value="${esc(me.company)}" readonly></div>
@@ -808,7 +808,7 @@ const VIEWS = {
           <h2>My Cancel Calls</h2>
           <div class="acts mycalls-tools">
             <input id="search" value="${esc(F.q || '')}" placeholder="Search calls…" aria-label="Search">
-            <button type="button" class="btn sm" data-act="esa_export">📤 Export</button>
+            <button type="button" class="btn sm" data-act="esa_export">${ico('download', 14)} Export</button>
           </div>
         </div>
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
@@ -874,7 +874,7 @@ const VIEWS = {
         <div class="grid" style="margin-bottom:16px">
           ${statCards({ all: r.counts?.all || 0, Pending: 0, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, false)}
         </div>
-        <div class="nu card"><h2>Cancel Calls</h2><p class="mu">✅ No pending calls at the moment. All calls have been processed.</p></div>`;
+        <div class="nu card"><h2>Cancel Calls</h2><p class="mu">${ico('check_circle', 16)} No pending calls at the moment. All calls have been processed.</p></div>`;
       return;
     }
 
@@ -884,8 +884,8 @@ const VIEWS = {
       <div class="nu card sde-co-card" data-act="sde_co_drilldown" data-id="${esc(g.name)}">
         <div class="sde-co-body">
           <div class="sde-co-info">
-            <div class="sde-co-name">🏢 ${esc(g.name)}</div>
-            <div class="sde-co-meta">⏱ Latest: <b>${relTime(g.latest)}</b></div>
+            <div class="sde-co-name">${ico('building', 17)} ${esc(g.name)}</div>
+            <div class="sde-co-meta">${ico('clock', 13)} Latest: <b>${relTime(g.latest)}</b></div>
           </div>
           <div class="sde-pending-badge">
             <span class="sde-pending-count">${g.count}</span>
@@ -937,14 +937,14 @@ const VIEWS = {
             ${x.status === 'Pending' ? btn('approve', 'Approve', x.id, 'ok') + ' ' + btn('reject', 'Reject', x.id, 'no') : ''}
           </div>`)
         .join('')
-      : `<p class="mu">✅ No pending calls for this company.</p>`;
+      : `<p class="mu">${ico('check_circle', 16)} No pending calls for this company.</p>`;
 
     $('#main').innerHTML = `
       <div class="nu card" style="margin-bottom:12px">
         <div class="row">
           <div>
             <button type="button" class="btn sm" data-act="sde_co_back" style="margin-right:10px">← Back</button>
-            <span style="font-weight:700;font-size:1.05rem">🏢 ${esc(companyName)}</span>
+            <span style="font-weight:700;font-size:1.05rem">${ico('building', 17)} ${esc(companyName)}</span>
           </div>
           <span class="chip Pending">${compRows.length} Pending</span>
         </div>
@@ -968,8 +968,8 @@ const VIEWS = {
     if (dirTab !== 'companies_lcodes' && dirTab !== 'mapping') dirTab = 'companies_lcodes';
 
     const subTabs = [
-      ['companies_lcodes', `🏢 Companies & L-Codes (${O.companies.length})`],
-      ['mapping', `🔗 L-Code Mapping`]
+      ['companies_lcodes', `${ico('building', 15)} Companies & L-Codes (${O.companies.length})`],
+      ['mapping', `${ico('link', 15)} L-Code Mapping`]
     ];
 
     let contentHtml = '';
@@ -1032,9 +1032,24 @@ const VIEWS = {
         $('#sde_breakdown').innerHTML = empty('No calls found for selected companies.');
         return;
       }
+      const mergedMap = new Map();
+      report.groups.forEach(g => {
+        const company = String(g.company || '—').trim();
+        const lcode = String(g.lcode || '—').trim();
+        const key = `${company.toLowerCase()}||${lcode.toLowerCase()}`;
+        if (!mergedMap.has(key)) {
+          mergedMap.set(key, { company, lcode, total: 0, Pending: 0, Approved: 0, Rejected: 0 });
+        }
+        const m = mergedMap.get(key);
+        m.total += Number(g.total) || 0;
+        m.Pending += Number(g.Pending) || 0;
+        m.Approved += Number(g.Approved) || 0;
+        m.Rejected += Number(g.Rejected) || 0;
+      });
+      const mergedGroups = [...mergedMap.values()];
       $('#sde_breakdown').innerHTML = table(
         ['Company Name', 'L-Code', 'Total Calls', 'Pending', 'Approved', 'Rejected', 'Approval Rate'],
-        report.groups.map(g => {
+        mergedGroups.map(g => {
           const res = (g.Approved || 0) + (g.Rejected || 0);
           const rate = res ? Math.round((g.Approved / res) * 100) + '%' : '—';
           return `<tr>
@@ -1083,7 +1098,7 @@ const VIEWS = {
           </select></div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:4px">
-          <button type="button" class="btn sm pri" id="sx_export_btn">📥 Export</button>
+          <button type="button" class="btn sm pri" id="sx_export_btn">${ico('download', 14)} Export</button>
           <button type="button" class="btn sm" id="sx_clear_btn">✕ Clear Filters</button>
           <span class="mu small" style="align-self:center">Matching Records: <b id="sde_exp_count">Loading…</b></span>
         </div>
@@ -1177,14 +1192,14 @@ const VIEWS = {
         <h2 style="margin-bottom:8px">Export Format</h2>
         <p class="mu small" style="margin-bottom:20px">Download <b>${sdeExpTotal}</b> matching records.</p>
         <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-          <button class="btn pri" id="sx_do_xlsx">📊 Excel (.xlsx)</button>
-          <button class="btn" id="sx_do_csv">📄 CSV (.csv)</button>
+          <button class="btn pri" id="sx_do_xlsx">${ico('spreadsheet', 15)} Excel (.xlsx)</button>
+          <button class="btn" id="sx_do_csv">${ico('file', 15)} CSV (.csv)</button>
           <button class="btn" id="sx_do_cancel">Cancel</button>
         </div>
       </div>`;
       document.body.append(overlay);
       overlay.querySelector('#sx_do_xlsx').onclick = () => { overlay.remove(); doSdeExport('xlsx'); };
-      overlay.querySelector('#sx_do_csv').onclick  = () => { overlay.remove(); doSdeExport('csv');  };
+      overlay.querySelector('#sx_do_csv').onclick = () => { overlay.remove(); doSdeExport('csv'); };
       overlay.querySelector('#sx_do_cancel').onclick = () => overlay.remove();
       overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
     });
@@ -1209,7 +1224,7 @@ const VIEWS = {
           <h2>My Selected Companies & Assigned L-Codes</h2>
           <div class="acts">
             <span class="chip">${myCompanies.length} of ${O.companies.length} Companies Selected</span>
-            <button type="button" class="btn sm pri" data-act="open_select_companies">⚙️ Select / Modify Companies</button>
+            <button type="button" class="btn sm pri" data-act="open_select_companies">${ico('settings', 14)} Select / Modify Companies</button>
           </div>
         </div>
         <p class="mu small" style="margin-top:-6px">Companies you monitor and handle cancel calls for. Click "Select / Modify Companies" to change your selection.</p>
@@ -1316,9 +1331,9 @@ const VIEWS = {
     if (adminTab !== 'staff' && adminTab !== 'announce' && adminTab !== 'system') adminTab = 'staff';
 
     const subTabs = [
-      ['staff', `👥 Staff Accounts (${O.staff.length})`],
-      ['announce', `📢 Broadcast`],
-      ['system', `⚙️ Storage & System`]
+      ['staff', `${ico('users', 15)} Staff Accounts (${O.staff.length})`],
+      ['announce', `${ico('megaphone', 15)} Broadcast`],
+      ['system', `${ico('settings', 15)} Storage & System`]
     ];
 
     let contentHtml = '';
@@ -1344,10 +1359,10 @@ const VIEWS = {
           </div>
           <div class="row" style="margin:12px 0 14px 0;background:var(--card-bg,#f4f7fb);padding:10px 14px;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div>
-              <b>🔑 Registration Secret Key:</b> <code style="font-size:0.95rem;background:rgba(0,0,0,0.06);padding:2px 8px;border-radius:6px;font-weight:700">${esc(O.staff_secret || 'BLUESTAR2026')}</code>
+              <b>${ico('key', 14)} Registration Secret Key:</b> <code style="font-size:0.95rem;background:rgba(0,0,0,0.06);padding:2px 8px;border-radius:6px;font-weight:700">${esc(O.staff_secret || 'BLUESTAR2026')}</code>
               <span class="mu small" style="margin-left:8px">(Share this with new SDE/BM users to register)</span>
             </div>
-            <button type="button" class="btn sm" data-act="edit_staff_secret">✏️ Change Secret Key</button>
+            <button type="button" class="btn sm" data-act="edit_staff_secret">${ico('edit', 14)} Change Secret Key</button>
           </div>
           <div class="row" style="margin-bottom:14px;gap:10px">
             <input id="adm_st_q" value="${esc(adminStaffQ)}" placeholder="Search by name or ID…" style="max-width:260px">
@@ -1419,7 +1434,7 @@ const VIEWS = {
               <textarea id="ann_msg" name="value" rows="3" required maxlength="300" placeholder="Type your broadcast message here…"></textarea>
               <div style="display:flex;justify-content:flex-end;margin-top:4px"><span id="ann_chars" class="mu small">300 characters remaining</span></div>
             </div>
-            <button class="btn pri">📢 Send Broadcast Announcement</button>
+            <button class="btn pri">${ico('megaphone', 15)} Send Broadcast Announcement</button>
           </form>
         </div>`;
     } else if (adminTab === 'system') {
@@ -1427,7 +1442,7 @@ const VIEWS = {
         <div class="nu card">
           <div class="row">
             <h2>System Health & Database Metrics</h2>
-            <button type="button" class="btn sm" data-act="adm_refresh_storage">🔄 Refresh Stats</button>
+            <button type="button" class="btn sm" data-act="adm_refresh_storage">${ico('refresh', 14)} Refresh Stats</button>
           </div>
           <div class="grid" id="adm_storage_grid" style="margin-bottom:20px">
             ${statCard('db', 'Database Size', '…')}
@@ -1445,7 +1460,7 @@ const VIEWS = {
               <option value="6">Older than 6 months</option>
               <option value="3">Older than 3 months</option>
             </select>
-            ${btn('cleanup', '🗑️ Delete Old Resolved Records', '', 'no')}
+            ${btn('cleanup', `${ico('trash', 14)} Delete Old Resolved Records`, '', 'no')}
           </div>
         </div>`;
     }
@@ -1519,7 +1534,7 @@ async function respond(ids, approve) {
   if (tab === 'calls' && me?.role === 'sde' && $('#sde_drill_list')) {
     // find which company was being viewed — read from heading
     const heading = document.querySelector('#main .nu.card span[style*="font-weight:700"]');
-    const companyName = heading ? heading.textContent.replace(/^🏢\s*/, '').trim() : null;
+    const companyName = heading ? heading.textContent.trim() : null;
     if (companyName) await VIEWS._sdeCallsDrilldown(companyName);
     else await VIEWS._sdeCallsGrouped();
   } else {
@@ -1532,7 +1547,7 @@ const seenLiveNotes = new Set();
 const unread = () => notes.filter(n => n.unread).length;
 function drawBell() {
   const b = $('#bell');
-  if (b) b.innerHTML = '🔔 Alerts' + (unread() ? `<em>${unread()}</em>` : '');
+  if (b) b.innerHTML = `${ico('bell', 14)} Alerts` + (unread() ? `<em>${unread()}</em>` : '');
 }
 async function fetchNotes() {
   const r = await call('api_notes', {}, true);
@@ -1696,7 +1711,7 @@ function beep() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
     const now = audioCtx.currentTime;
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'sine';
@@ -1721,7 +1736,7 @@ async function showNotes() {
     ? `<div class="notes-feed">
         ${notesList.map(n => `
           <div class="note-card ${n.unread ? 'new' : ''}">
-            <div class="note-icon">🔔</div>
+            <div class="note-icon">${ico('bell', 18)}</div>
             <div class="note-content">
               <div class="note-msg">${esc(n.msg || 'Notification')}</div>
               <div class="note-time">${ft(n.at)}</div>
@@ -1731,7 +1746,7 @@ async function showNotes() {
         `).join('')}
       </div>`
     : `<div class="empty-notes">
-        <div class="empty-icon">🔔</div>
+        <div class="empty-icon">${ico('bell', 44)}</div>
         <h3>No Notifications Yet</h3>
         <p class="mu small">You're all caught up! New alerts and cancel call updates will appear here.</p>
       </div>`;
@@ -1743,7 +1758,7 @@ async function showNotes() {
         <span class="chip">${notesList.length} ${notesList.length === 1 ? 'alert' : 'alerts'}</span>
       </div>
       <div class="notes-header-acts">
-        ${canAsk ? btn('allow', '🔔 Enable Desktop Alerts', '', 'pri sm') : statusChip}
+        ${canAsk ? btn('allow', `${ico('bell', 14)} Enable Desktop Alerts`, '', 'pri sm') : statusChip}
         <button type="button" class="modal-x" data-act="close" aria-label="Close notifications">×</button>
       </div>
     </div>
@@ -2032,7 +2047,7 @@ const ACTIONS = {
     const primaryLc = lcs[0]?.lcode || c.lcode || '';
     const dupNotice = lcs.length > 1
       ? `<div class="nu card" style="padding:10px 14px;margin-bottom:14px;border-left:4px solid var(--wn)">
-          <b style="color:var(--er)">⚠️ Multiple L-Codes exist for this company: ${lcs.map(x => x.lcode).join(', ')}.</b><br>
+          <b style="color:var(--er)">${ico('alert', 14)} Multiple L-Codes exist for this company: ${lcs.map(x => x.lcode).join(', ')}.</b><br>
           <small class="mu">Saving will keep only the L-Code entered below and automatically remove duplicates.</small>
         </div>`
       : '';
