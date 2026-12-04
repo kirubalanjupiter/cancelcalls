@@ -79,7 +79,7 @@ async function api(fn, args = {}, quiet = false) {
         if (!quiet && typeof window.onPermissionDenied === 'function') window.onPermissionDenied(permKey);
         return;
       }
-      if (data?.code === 'PGRST202') throw new Error('Database not set up. Run schema.sql in Supabase.');
+      if (data?.code === 'PGRST202') throw new Error(`Database function "${fn}" is missing. Run the latest migration SQL in Supabase.`);
       throw new Error(data?.code === '23505' ? 'This entry already exists' : data?.message || 'Request failed');
     }
     if (data?.error) { if (!quiet) toast(data.error, true); return; }

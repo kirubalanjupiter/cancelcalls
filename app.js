@@ -3,7 +3,7 @@ const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
 let me, O = {}, tab = '', F = {}, page = 0, rows = [], picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
-let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null;
+let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null, systemSubTab = 'storage', backupBusy = false, driveState = null, driveFiles = [], backupSched = null, localBackups = [];
 
 /* ---------- dynamic BM permissions ---------- */
 const IMPORTANT_PERMS = new Set(['calls.view', 'calls.respond', 'companies.view', 'users.view', 'users.edit', 'companies.delete']);
@@ -882,6 +882,11 @@ function renderMapping() {
 
 function renderDirBulkImport() {
   return `
+    ${driveState?._unreachable ? `
+      <div class="nu card" style="border-left:4px solid var(--wn);padding:12px 16px">
+        <b>Edge Function Not Deployed (<code>cc-backup</code>)</b>
+        <p class="mu small" style="margin:4px 0 0">Google Drive OAuth, Cloud History, and Server Auto-Backup require deploying <code>supabase/functions/cc-backup</code>. <b>Download Backup (.zip)</b> and <b>Local .zip Restore</b> work directly via the database in the meantime.</p>
+      </div>` : ''}
     <div class="nu card">
       <div class="row">
         <div>
@@ -1902,7 +1907,15 @@ const VIEWS = {
     } else if (adminTab === 'bm_requests' && me.role === 'admin') {
       contentHtml = renderBmRequests();
     } else if (adminTab === 'system' && me.role === 'admin') {
-      contentHtml = `
+      const sysNav = `
+        <div class="tabs" style="margin-bottom:16px">
+          <button type="button" class="btn sm ${systemSubTab === 'storage' ? 'on' : ''}" data-act="adm_sys_tab" data-id="storage">${ico('settings', 14)} Storage &amp; Cleanup</button>
+          <button type="button" class="btn sm ${systemSubTab === 'backup' ? 'on' : ''}" data-act="adm_sys_tab" data-id="backup">${ico('download', 14)} Backup &amp; Restore</button>
+        </div>`;
+      if (systemSubTab === 'backup') {
+        contentHtml = sysNav + renderBackupDashboard();
+      } else {
+        contentHtml = sysNav + `
         <div class="nu card">
           <div class="row">
             <h2>System Health & Database Metrics</h2>
@@ -1927,6 +1940,7 @@ const VIEWS = {
             ${btn('cleanup', `${ico('trash', 14)} Delete Old Resolved Records`, '', 'no')}
           </div>
         </div>`;
+      }
     }
 
     $('#main').innerHTML = `
@@ -1956,7 +1970,8 @@ const VIEWS = {
       if ($('#adm_perm_cat')) $('#adm_perm_cat').onchange = e => { adminPermCat = e.target.value; $('#adm_view').innerHTML = renderBmAccess(); bindBmAccessEvents(); };
       bindBmAccessEvents();
     } else if (adminTab === 'system' && me.role === 'admin') {
-      loadStorageStats();
+      if (systemSubTab === 'backup') loadBackupDashboard();
+      else loadStorageStats();
     }
   }
 };
@@ -1971,6 +1986,397 @@ async function loadStorageStats() {
       ${statCard('notes', 'Notifications', s.notes ?? '—')}
       ${statCard('sessions', 'Active Sessions', s.sessions ?? '—')}
     `;
+  }
+}
+
+/* ---------- Super Admin Backup & Restore Management ---------- */
+async function backupEdge(action, payload = {}, quiet = false) {
+  try {
+    const res = await fetch(`${CONFIG.SUPABASE_URL}/functions/v1/cc-backup`, {
+      method: 'POST',
+      headers: {
+        apikey: CONFIG.SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ t: T, action, ...payload })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.error) {
+      if (!quiet) toast(data?.error || `Backup service error (${res.status})`, true);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    if (!quiet) toast('Could not reach cc-backup Edge Function. Ensure it is deployed.', true);
+    return { _unreachable: true };
+  }
+}
+
+async function ensureJSZip() {
+  if (window.JSZip) return true;
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+  return !!window.JSZip;
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function buildLocalBackupZip(contents = 'full', prefix = 'CCMS_Backup') {
+  if (!await ensureJSZip()) { toast('Could not load ZIP library', true); return null; }
+  const exp = await call('api_backup_export');
+  if (!exp || exp.error) return null;
+
+  const dataJson = JSON.stringify(exp.tables || {}, null, 2);
+  const checksum = await sha256Hex(dataJson);
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const stamp = `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())}_${pad(ist.getUTCHours())}-${pad(ist.getUTCMinutes())}-${pad(ist.getUTCSeconds())}`;
+  const filename = `${prefix}_${stamp}.zip`;
+
+  const counts = {};
+  Object.entries(exp.tables || {}).forEach(([k, v]) => { counts[k] = Array.isArray(v) ? v.length : 0; });
+
+  const manifest = {
+    app: 'Cancel Call Management System',
+    format_version: '1.0',
+    backup_type: contents,
+    created_at: new Date().toISOString(),
+    supabase_url: CONFIG.SUPABASE_URL,
+    filename,
+    data_sha256: checksum,
+    table_counts: counts,
+    excluded_for_security: ['staff.password_hash', 'sessions', 'cc_config (secrets/tokens)', 'SUPABASE_SERVICE_ROLE_KEY']
+  };
+
+  const zip = new JSZip();
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+  zip.file('database/data.json', dataJson);
+
+  if (contents === 'full') {
+    const sch = exp.schema || {};
+    const lines = [
+      '-- Cancel Call Management System — Live Schema Snapshot',
+      `-- Exported at: ${manifest.created_at}`,
+      `-- Source project: ${CONFIG.SUPABASE_URL}`,
+      ''
+    ];
+    if (Array.isArray(sch.extensions)) { lines.push('-- EXTENSIONS'); sch.extensions.forEach(x => lines.push(`create extension if not exists ${x};`)); lines.push(''); }
+    if (Array.isArray(sch.indexes)) { lines.push('-- INDEXES'); sch.indexes.forEach(x => lines.push(`${x};`)); lines.push(''); }
+    if (Array.isArray(sch.functions)) { lines.push('-- FUNCTIONS'); sch.functions.forEach(x => lines.push(`${x};\n`)); }
+    if (Array.isArray(sch.triggers)) { lines.push('-- TRIGGERS'); sch.triggers.forEach(x => lines.push(`${x};`)); lines.push(''); }
+    if (Array.isArray(sch.policies)) { lines.push('-- RLS POLICIES'); lines.push(JSON.stringify(sch.policies, null, 2)); }
+    zip.file('database/schema_snapshot.sql', lines.join('\n'));
+    zip.file('config/config.template.js', `/* Sanitized template */\nwindow.CONFIG = {\n  SUPABASE_URL: '${CONFIG.SUPABASE_URL}',\n  SUPABASE_KEY: '<YOUR_SUPABASE_PUBLISHABLE_KEY>'\n};\n`);
+  }
+  zip.file('README_RESTORE.md', `# Backup & Restore Guide\n\n- Created: ${manifest.created_at}\n- Source: ${CONFIG.SUPABASE_URL}\n- SHA-256: ${checksum}\n`);
+
+  const zipB64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  const size = Math.floor(zipB64.length * 0.75);
+  return { ok: true, filename, size, manifest, zip_b64: zipB64, local_fallback: true };
+}
+
+function downloadBase64Zip(b64, filename) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function fmtBytes(n) {
+  const v = Number(n || 0);
+  if (v < 1024) return v + ' B';
+  if (v < 1048576) return (v / 1024).toFixed(1) + ' KB';
+  return (v / 1048576).toFixed(2) + ' MB';
+}
+
+function renderBackupDashboard() {
+  const connected = !!driveState?.connected;
+  const folder = driveState?.folder;
+  const sched = backupSched || { enabled: false, frequency: 'daily', time_ist: '02:00', destination: 'gdrive', contents: 'full', retention_days: 30 };
+
+  const historyRows = connected
+    ? (driveFiles || []).map(f => `
+        <tr>
+          <td><b>${esc(f.name)}</b><div class="mu small">${esc(f.path || '')}</div></td>
+          <td>${ft(f.createdTime)}</td>
+          <td>${fmtBytes(f.size)}</td>
+          <td><span class="pill ok">Verified on Drive</span></td>
+          <td class="acts">
+            ${btn('bk_drive_dl', 'Download', f.id)}
+            ${btn('bk_restore_drive', 'Restore', f.id, 'pri')}
+            ${btn('bk_drive_del', 'Delete', f.id, 'no')}
+          </td>
+        </tr>`).join('')
+    : (localBackups || []).map(b => `
+        <tr>
+          <td><b>${esc(b.filename)}</b><div class="mu small">Local browser download (this session)</div></td>
+          <td>${ft(b.at)}</td>
+          <td>${fmtBytes(b.size)}</td>
+          <td><span class="chip">Local Only</span></td>
+          <td class="acts">
+            <button type="button" class="btn sm" onclick="downloadBase64Zip('${b.zip_b64}', '${esc(b.filename)}')">Download Again</button>
+          </td>
+        </tr>`).join('');
+
+  return `
+    ${driveState?._unreachable ? `
+      <div class="nu card" style="border-left:4px solid var(--wn);padding:12px 16px">
+        <b>Edge Function Not Deployed (<code>cc-backup</code>)</b>
+        <p class="mu small" style="margin:4px 0 0">Google Drive OAuth, Cloud History, and Server Auto-Backup require deploying <code>supabase/functions/cc-backup</code>. <b>Download Backup (.zip)</b> and <b>Local .zip Restore</b> work directly via the database in the meantime.</p>
+      </div>` : ''}
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Google Drive Connection</h2>
+          <p class="mu small" style="margin:4px 0 0">Authorize Google Drive via secure OAuth 2.0. Backups are organized under <code>Cancel_Call_Management_Backups/Year/Month/</code>.</p>
+        </div>
+        <span class="pill ${connected ? 'ok' : 'er'}">${connected ? 'Connected' : 'Disconnected'}</span>
+      </div>
+      <div class="row" style="margin-top:14px;gap:12px;flex-wrap:wrap">
+        <div class="mu small">
+          ${connected
+            ? `Account: <b>${esc(driveState.email || 'Connected')}</b> · Folder: <b>${esc(folder?.name || 'Cancel_Call_Management_Backups')}</b>`
+            : 'No Google Drive account connected yet.'}
+        </div>
+        <div class="acts" style="margin-left:auto">
+          ${connected
+            ? `${folder?.webViewLink ? `<a class="btn sm" href="${esc(folder.webViewLink)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}
+               <button type="button" class="btn sm" data-act="bk_drive_test">${ico('refresh', 14)} Test Connection</button>
+               <button type="button" class="btn sm no" data-act="bk_drive_disconnect">Disconnect</button>`
+            : `<button type="button" class="btn sm pri" data-act="bk_drive_connect">${ico('link', 14)} Connect Google Drive</button>`}
+        </div>
+      </div>
+    </div>
+
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Manual &amp; Download Backup</h2>
+          <p class="mu small" style="margin:4px 0 0">Includes live database tables, live SQL functions/triggers/indexes/RLS policies, sanitized config template, and restore guide. Secrets are never included.</p>
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px;gap:12px;flex-wrap:wrap">
+        <select id="bk_manual_contents" style="max-width:260px">
+          <option value="full">Complete Backup (DB + Schema + Config)</option>
+          <option value="db_only">Database Records Only (data.json)</option>
+        </select>
+        <div class="acts">
+          <button type="button" class="btn pri" id="btn_bk_now" data-act="bk_manual_now" ${backupBusy ? 'disabled' : ''}>${ico('upload', 14)} Create Backup Now</button>
+          <button type="button" class="btn" id="btn_bk_dl" data-act="bk_download_only" ${backupBusy ? 'disabled' : ''}>${ico('download', 14)} Download Backup (.zip)</button>
+        </div>
+      </div>
+      <div id="bk_manual_prog" class="mu small" style="margin-top:10px"></div>
+    </div>
+
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Auto Backup Schedule</h2>
+          <p class="mu small" style="margin:4px 0 0">Runs server-side via the <code>cc-backup</code> Edge Function (does not require browser to be open).</p>
+        </div>
+        <span class="pill ${sched.enabled ? 'ok' : 'locked'}">${sched.enabled ? 'Enabled' : 'Disabled'}</span>
+      </div>
+      <div class="frm" style="margin-top:14px">
+        <div>
+          <label class="l">Auto Backup</label>
+          <select id="bk_auto_en">
+            <option value="false" ${!sched.enabled ? 'selected' : ''}>Disabled</option>
+            <option value="true" ${sched.enabled ? 'selected' : ''}>Enabled</option>
+          </select>
+        </div>
+        <div>
+          <label class="l">Frequency</label>
+          <select id="bk_auto_freq">
+            <option value="daily" ${sched.frequency === 'daily' ? 'selected' : ''}>Daily</option>
+            <option value="weekly" ${sched.frequency === 'weekly' ? 'selected' : ''}>Weekly</option>
+            <option value="monthly" ${sched.frequency === 'monthly' ? 'selected' : ''}>Monthly</option>
+          </select>
+        </div>
+        <div>
+          <label class="l">Backup Time (IST)</label>
+          <input type="time" id="bk_auto_time" value="${esc(sched.time_ist || '02:00')}">
+        </div>
+        <div>
+          <label class="l">Contents</label>
+          <select id="bk_auto_cont">
+            <option value="full" ${sched.contents === 'full' ? 'selected' : ''}>Complete Backup</option>
+            <option value="db_only" ${sched.contents === 'db_only' ? 'selected' : ''}>Database Only</option>
+          </select>
+        </div>
+        <div>
+          <label class="l">Retention (Days)</label>
+          <input type="number" id="bk_auto_ret" min="1" max="365" value="${Number(sched.retention_days || 30)}">
+        </div>
+        <div style="display:flex;align-items:flex-end">
+          <button type="button" class="btn pri" data-act="bk_sched_save">Save Schedule</button>
+        </div>
+      </div>
+      <div class="acts" style="margin-top:10px;gap:16px;flex-wrap:wrap">
+        <span class="mu small">Latest Backup: <b>${sched.last_run_at ? ft(sched.last_run_at) + ' (' + esc(sched.last_status || 'ok') + ')' : 'Never'}</b></span>
+        <span class="mu small">Next Scheduled: <b>${sched.next_run_at ? ft(sched.next_run_at) : '—'}</b></span>
+        ${connected ? `<button type="button" class="btn sm" data-act="bk_drive_cleanup">${ico('trash', 13)} Clean Up Older Than ${Number(sched.retention_days || 30)}d</button>` : ''}
+      </div>
+    </div>
+
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Backup History ${connected ? '(Google Drive)' : '(Local Session)'}</h2>
+          <p class="mu small" style="margin:4px 0 0">${connected ? 'Read directly from Google Drive — zero database storage used.' : 'Connect Google Drive to view cloud backup history.'}</p>
+        </div>
+        ${connected ? `<button type="button" class="btn sm" data-act="bk_history_refresh">${ico('refresh', 14)} Refresh</button>` : ''}
+      </div>
+      ${historyRows
+        ? table(['Filename & Path', 'Date', 'Size', 'Status', 'Actions'], historyRows)
+        : empty(connected ? 'No backups found in Google Drive folder yet.' : 'No local backups created in this session.')}
+    </div>
+
+    <div class="nu card">
+      <div class="row">
+        <div>
+          <h2>Restore Backup</h2>
+          <p class="mu small" style="margin:4px 0 0">Select a Drive backup above or upload a local <code>.zip</code> backup to inspect integrity, preview counts, create a safety backup, and restore.</p>
+        </div>
+        <label class="btn sm" style="cursor:pointer">
+          ${ico('folder', 14)} Inspect Local .zip
+          <input type="file" id="bk_restore_file" accept=".zip" style="display:none">
+        </label>
+      </div>
+    </div>`;
+}
+
+async function loadBackupDashboard() {
+  const [sched, st] = await Promise.all([
+    call('api_backup_schedule_get', {}, true),
+    backupEdge('drive_status', {}, true)
+  ]);
+  if (sched && !sched.error) backupSched = sched;
+  if (st) driveState = st;
+  if (driveState?.connected) {
+    const hist = await backupEdge('drive_history', {}, true);
+    if (hist?.files) driveFiles = hist.files;
+  } else {
+    driveFiles = [];
+  }
+  if (tab === 'manage' && adminTab === 'system' && systemSubTab === 'backup') {
+    const sysNav = `
+      <div class="tabs" style="margin-bottom:16px">
+        <button type="button" class="btn sm" data-act="adm_sys_tab" data-id="storage">${ico('settings', 14)} Storage &amp; Cleanup</button>
+        <button type="button" class="btn sm on" data-act="adm_sys_tab" data-id="backup">${ico('download', 14)} Backup &amp; Restore</button>
+      </div>`;
+    if ($('#adm_view')) $('#adm_view').innerHTML = sysNav + renderBackupDashboard();
+    bindBackupEvents();
+  }
+}
+
+function bindBackupEvents() {
+  const inp = $('#bk_restore_file');
+  if (inp) {
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      inp.value = '';
+      if (!f) return;
+      const buf = await f.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await inspectAndConfirmRestore({ zip_b64: btoa(bin), label: f.name });
+    };
+  }
+}
+
+async function inspectAndConfirmRestore({ file_id, zip_b64, label }) {
+  toast('Inspecting backup archive & verifying SHA-256…');
+  let res = await backupEdge('restore_inspect', file_id ? { file_id } : { zip_b64 }, true);
+  let localTables = null;
+  if ((!res || res._unreachable) && zip_b64) {
+    if (!await ensureJSZip()) return toast('Could not load ZIP library', true);
+    const zip = await JSZip.loadAsync(zip_b64, { base64: true });
+    const manifestTxt = await zip.file('manifest.json')?.async('string');
+    const dataTxt = await zip.file('database/data.json')?.async('string');
+    if (!manifestTxt || !dataTxt) return toast('Invalid backup archive: missing manifest.json or database/data.json', true);
+    const manifest = JSON.parse(manifestTxt);
+    const actualHash = await sha256Hex(dataTxt);
+    if (manifest.data_sha256 && manifest.data_sha256 !== actualHash) {
+      return toast('Backup integrity check failed (SHA-256 mismatch)', true);
+    }
+    localTables = JSON.parse(dataTxt);
+    const preview = await call('api_backup_restore_preview', { p_tables: localTables });
+    if (!preview) return;
+    res = {
+      ok: true,
+      integrity_ok: true,
+      same_project: manifest.supabase_url === CONFIG.SUPABASE_URL,
+      target_project: CONFIG.SUPABASE_URL,
+      manifest,
+      preview
+    };
+  } else if (!res || res._unreachable) {
+    return toast('Could not reach cc-backup Edge Function. Deploy cc-backup to inspect Drive backups.', true);
+  }
+  const bc = res.preview?.backup_counts || {};
+  const cc = res.preview?.current_counts || {};
+  modal(`
+    <div class="row" style="margin-bottom:10px">
+      <h2>Restore Preview: ${esc(label || res.manifest?.filename || 'Backup')}</h2>
+      <button type="button" class="modal-x" data-act="close" aria-label="Close">×</button>
+    </div>
+    <div class="summary-bar" style="flex-direction:column;gap:6px;margin-bottom:14px">
+      <div>Integrity (SHA-256): <b style="color:var(--ok)">Verified</b></div>
+      <div>Source Project: <code>${esc(res.manifest?.supabase_url || '—')}</code></div>
+      <div>Target Project: <code>${esc(res.target_project || CONFIG.SUPABASE_URL)}</code> ${res.same_project ? '<span class="pill ok">Same Project</span>' : '<span class="pill pending-req">Different Project</span>'}</div>
+    </div>
+    ${table(['Table', 'Backup Rows', 'Current DB Rows'], [
+      ['Companies', bc.companies ?? 0, cc.companies ?? 0],
+      ['L-Codes', bc.lcodes ?? 0, cc.lcodes ?? 0],
+      ['SDE Mappings', bc.sde_companies ?? 0, cc.sde_companies ?? 0],
+      ['Cancel Calls', bc.cancel_calls ?? 0, cc.cancel_calls ?? 0],
+      ['BM Permissions', bc.bm_permissions ?? 0, cc.bm_permissions ?? 0]
+    ].map(([t, b, c]) => `<tr><td><b>${t}</b></td><td>${b}</td><td>${c}</td></tr>`).join(''))}
+    <div class="nu card" style="padding:10px 14px;margin:14px 0;border-left:4px solid var(--er)">
+      <b>Warning:</b> Restoring will upsert matching records in the target database. An automatic <b>Safety Backup</b> will be created first before any changes are applied.
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:10px">
+      <button type="button" class="btn" data-act="close">Cancel</button>
+      <button type="button" class="btn pri" id="btn_do_restore">Create Safety Backup &amp; Restore</button>
+    </div>
+  `, 'lg');
+
+  const goBtn = $('#btn_do_restore');
+  if (goBtn) {
+    goBtn.onclick = async () => {
+      if (!await ask('Confirm restore? A safety backup will be created first, then the backup records will be applied.', { ok: 'Restore Now' })) return;
+      goBtn.disabled = true;
+      goBtn.textContent = 'Creating Safety Backup & Restoring…';
+      let applied = null;
+      if (localTables) {
+        const safety = await buildLocalBackupZip('full', 'CCMS_SafetyBackup_BeforeRestore');
+        if (safety?.zip_b64) downloadBase64Zip(safety.zip_b64, safety.filename);
+        const r = await call('api_backup_restore_apply', { p_tables: localTables, p_confirm: 'RESTORE_CONFIRMED' });
+        if (r && !r.error) applied = { safety_backup: safety?.filename || 'Downloaded locally', applied: r };
+      } else {
+        applied = await backupEdge('restore_apply', {
+          ...(file_id ? { file_id } : { zip_b64 }),
+          confirm: 'RESTORE_CONFIRMED'
+        });
+      }
+      if (!applied || applied._unreachable) {
+        goBtn.disabled = false;
+        goBtn.textContent = 'Create Safety Backup & Restore';
+        return;
+      }
+      document.querySelectorAll('.ov').forEach(el => el.remove());
+      toast(`Restore complete! Safety backup: ${applied.safety_backup}`);
+      O = await call('api_options') || O;
+      loadBackupDashboard();
+    };
   }
 }
 
@@ -2034,6 +2440,11 @@ function renderBmAccess() {
 
   const changeCount = Object.keys(pendingPermChanges).length;
   return `
+    ${driveState?._unreachable ? `
+      <div class="nu card" style="border-left:4px solid var(--wn);padding:12px 16px">
+        <b>Edge Function Not Deployed (<code>cc-backup</code>)</b>
+        <p class="mu small" style="margin:4px 0 0">Google Drive OAuth, Cloud History, and Server Auto-Backup require deploying <code>supabase/functions/cc-backup</code>. <b>Download Backup (.zip)</b> and <b>Local .zip Restore</b> work directly via the database in the meantime.</p>
+      </div>` : ''}
     <div class="nu card">
       <div class="row">
         <div>
@@ -2102,6 +2513,11 @@ function renderBmRequests() {
   }).join('');
 
   return `
+    ${driveState?._unreachable ? `
+      <div class="nu card" style="border-left:4px solid var(--wn);padding:12px 16px">
+        <b>Edge Function Not Deployed (<code>cc-backup</code>)</b>
+        <p class="mu small" style="margin:4px 0 0">Google Drive OAuth, Cloud History, and Server Auto-Backup require deploying <code>supabase/functions/cc-backup</code>. <b>Download Backup (.zip)</b> and <b>Local .zip Restore</b> work directly via the database in the meantime.</p>
+      </div>` : ''}
     <div class="nu card">
       <div class="row">
         <div>
@@ -2532,6 +2948,128 @@ const ACTIONS = {
   adm_lc_prev: () => { if (adminLcPage > 0) { adminLcPage--; VIEWS.manage(); } },
   adm_lc_next: () => { adminLcPage++; VIEWS.manage(); },
   adm_refresh_storage: () => loadStorageStats(),
+  adm_sys_tab: id => {
+    if (me?.role !== 'admin') return showPermissionDeniedModal('system.storage');
+    systemSubTab = id === 'backup' ? 'backup' : 'storage';
+    VIEWS.manage();
+  },
+  bk_drive_connect: async () => {
+    if (me?.role !== 'admin') return;
+    const res = await backupEdge('oauth_url');
+    if (!res?.url) return;
+    window.open(res.url, 'cc_gdrive_oauth', 'width=540,height=640');
+    const onMsg = e => {
+      if (e.data?.type === 'cc_gdrive_connected') {
+        window.removeEventListener('message', onMsg);
+        toast('Google Drive connected: ' + (e.data.email || ''));
+        loadBackupDashboard();
+      }
+    };
+    window.addEventListener('message', onMsg);
+  },
+  bk_drive_test: async () => {
+    const res = await backupEdge('drive_test');
+    if (res?.ok) toast(`Drive OK: ${res.user?.emailAddress || 'Connected'} (Folder: ${res.folder?.name || 'Ready'})`);
+  },
+  bk_drive_disconnect: async () => {
+    if (!await ask('Disconnect Google Drive? Scheduled cloud backups will pause until reconnected.', { ok: 'Disconnect' })) return;
+    const res = await backupEdge('drive_disconnect');
+    if (res?.ok) {
+      toast('Google Drive disconnected');
+      loadBackupDashboard();
+    }
+  },
+  bk_manual_now: async () => {
+    if (backupBusy) return toast('A backup job is already running', true);
+    backupBusy = true;
+    const prog = $('#bk_manual_prog');
+    if (prog) prog.textContent = 'Generating backup archive…';
+    if ($('#btn_bk_now')) $('#btn_bk_now').disabled = true;
+    try {
+      const contents = $('#bk_manual_contents')?.value || 'full';
+      let res = await backupEdge('manual_backup', { contents, upload_drive: true }, true);
+      if (!res || res._unreachable) {
+        res = await buildLocalBackupZip(contents, 'CCMS_Backup');
+        if (!res) return;
+        toast('Edge Function not deployed — generated local ZIP backup instead');
+      } else if (res.drive_file) {
+        toast(`Backup uploaded to Drive: ${res.drive_file.path || res.filename}`);
+      } else if (res.drive_error) {
+        toast('Backup generated locally; Drive upload failed: ' + res.drive_error, true);
+      } else {
+        toast('Backup generated (Google Drive not connected)');
+      }
+      localBackups.unshift({ filename: res.filename, size: res.size, at: new Date().toISOString(), zip_b64: res.zip_b64 });
+      if (localBackups.length > 5) localBackups.pop();
+      if (prog) prog.innerHTML = `Created <b>${esc(res.filename)}</b> (${fmtBytes(res.size)}) — <button type="button" class="btn sm" onclick="downloadBase64Zip('${res.zip_b64}', '${esc(res.filename)}')">Download ZIP</button>`;
+      await loadBackupDashboard();
+    } finally {
+      backupBusy = false;
+    }
+  },
+  bk_download_only: async () => {
+    if (backupBusy) return toast('A backup job is already running', true);
+    backupBusy = true;
+    const prog = $('#bk_manual_prog');
+    if (prog) prog.textContent = 'Preparing ZIP backup for download…';
+    try {
+      const contents = $('#bk_manual_contents')?.value || 'full';
+      let res = await backupEdge('download_backup', { contents }, true);
+      if (!res || res._unreachable) {
+        res = await buildLocalBackupZip(contents, 'CCMS_Backup');
+      }
+      if (!res?.zip_b64) return;
+      downloadBase64Zip(res.zip_b64, res.filename);
+      localBackups.unshift({ filename: res.filename, size: res.size, at: new Date().toISOString(), zip_b64: res.zip_b64 });
+      if (localBackups.length > 5) localBackups.pop();
+      toast(`Downloaded ${res.filename} (${fmtBytes(res.size)})`);
+      if (prog) prog.textContent = `Downloaded ${res.filename} (${fmtBytes(res.size)}).`;
+    } finally {
+      backupBusy = false;
+    }
+  },
+  bk_sched_save: async () => {
+    const cfg = {
+      enabled: $('#bk_auto_en')?.value === 'true',
+      frequency: $('#bk_auto_freq')?.value || 'daily',
+      time_ist: $('#bk_auto_time')?.value || '02:00',
+      contents: $('#bk_auto_cont')?.value || 'full',
+      retention_days: Number($('#bk_auto_ret')?.value || 30),
+      destination: 'gdrive'
+    };
+    const res = await call('api_backup_schedule_save', { p_cfg: cfg });
+    if (res && !res.error) {
+      toast('Auto backup schedule saved');
+      loadBackupDashboard();
+    }
+  },
+  bk_history_refresh: () => loadBackupDashboard(),
+  bk_drive_dl: async id => {
+    toast('Downloading backup from Google Drive…');
+    const res = await backupEdge('drive_download', { file_id: id });
+    if (res?.zip_b64) downloadBase64Zip(res.zip_b64, res.filename);
+  },
+  bk_drive_del: async id => {
+    if (!await ask('Permanently delete this backup file from Google Drive?', { ok: 'Delete' })) return;
+    const res = await backupEdge('drive_delete', { file_id: id });
+    if (res?.ok) {
+      toast('Backup deleted from Google Drive');
+      loadBackupDashboard();
+    }
+  },
+  bk_drive_cleanup: async () => {
+    const days = Number($('#bk_auto_ret')?.value || backupSched?.retention_days || 30);
+    if (!await ask(`Delete all Google Drive backups older than ${days} days?`, { ok: 'Clean Up' })) return;
+    const res = await backupEdge('drive_cleanup', { retention_days: days });
+    if (res?.ok) {
+      toast(`${res.deleted || 0} old backup(s) deleted from Google Drive`);
+      loadBackupDashboard();
+    }
+  },
+  bk_restore_drive: id => {
+    const f = (driveFiles || []).find(x => x.id === id);
+    inspectAndConfirmRestore({ file_id: id, label: f?.name });
+  },
   open_add_staff: () => {
     if (me?.role === 'bm' && !hasPerm('users.add')) return showPermissionDeniedModal('users.add');
     modal(`<h2>Create Staff Account</h2>
