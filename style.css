@@ -2294,32 +2294,55 @@ tbody tr:hover {
     max-width: 100%;
   }
 
+  /* Fix flex-basis: 180px becoming 180px height when .row switches to column */
+  .row > input,
+  .row > select,
+  .acts > input,
+  .acts > select,
+  .mycalls-tools input {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto;
+    min-height: 42px;
+  }
+
   h1,
   h2,
   h3,
   p,
-  span,
-  b,
   code,
-  .chip,
-  .pill,
   .perm-title,
   .perm-desc,
   .perm-meta,
-  .mu,
+  .note-msg,
+  .tst-msg,
   .kv {
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .chip,
   .pill,
   code {
     max-width: 100%;
-    white-space: normal;
   }
 
-  .btn:not(.tabs .btn) {
+  /* Keep table buttons & badges single-line so text never breaks vertically letter-by-letter */
+  table .btn,
+  table .btn.sm,
+  td .btn,
+  td.acts .btn,
+  .bd,
+  .pill,
+  .tabs .btn {
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
+    flex-shrink: 0;
+  }
+
+  .btn:not(.tabs .btn):not(table .btn):not(.btn.sm) {
     white-space: normal;
     text-align: center;
     max-width: 100%;
