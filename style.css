@@ -1896,11 +1896,11 @@ tbody tr:hover {
   transition: transform 0.2s ease;
 }
 
-.perm-switch input:checked + .perm-slider {
+.perm-switch input:checked+.perm-slider {
   background: var(--primary);
 }
 
-.perm-switch input:checked + .perm-slider::before {
+.perm-switch input:checked+.perm-slider::before {
   transform: translateX(20px);
 }
 
@@ -2072,11 +2072,11 @@ tbody tr:hover {
   transition: transform 0.2s ease;
 }
 
-.perm-switch input:checked + .perm-slider {
+.perm-switch input:checked+.perm-slider {
   background: var(--primary);
 }
 
-.perm-switch input:checked + .perm-slider::before {
+.perm-switch input:checked+.perm-slider::before {
   transform: translateX(20px);
 }
 
@@ -2140,4 +2140,188 @@ tbody tr:hover {
   font-size: 0.7rem;
   font-weight: 700;
   margin-left: 4px;
+}
+
+
+/* ==========================================================================
+   Enhanced Mobile Responsiveness (All Views & New Admin/BM/Backup Modules)
+   ========================================================================== */
+@media (max-width: 768px) {
+  .wrap {
+    padding: 12px 10px 72px;
+  }
+
+  .bar {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .bar .acts {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-bottom: 4px;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabs .btn {
+    flex-shrink: 0;
+  }
+
+  .acts {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .tw {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+
+  .md,
+  .md.lg {
+    width: 100%;
+    max-width: 100%;
+    padding: 16px 14px;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+
+  .frm {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .perm-group-head {
+    padding: 10px 12px;
+  }
+
+  .perm-row {
+    padding: 12px;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .perm-save-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    bottom: 10px;
+    padding: 12px 14px;
+  }
+
+  .perm-save-bar .acts {
+    justify-content: flex-end;
+  }
+
+  #toast {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+    width: auto;
+  }
+
+  .tst {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .nu.card {
+    padding: 14px 12px;
+  }
+
+  .perm-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .perm-ctrl {
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+
+  td.acts .btn.sm {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .perm-denied-box {
+    padding: 24px 14px;
+  }
+}
+
+/* Prevent any text, code, chip, button, or div from overflowing on mobile */
+@media (max-width: 768px) {
+  html,
+  body {
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+
+  .wrap,
+  .nu.card,
+  .row,
+  .row > *,
+  .perm-info,
+  .perm-group,
+  .summary-bar,
+  .kv > *,
+  .cc {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  p,
+  span,
+  b,
+  code,
+  .chip,
+  .pill,
+  .perm-title,
+  .perm-desc,
+  .perm-meta,
+  .mu,
+  .kv {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .chip,
+  .pill,
+  code {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .btn:not(.tabs .btn) {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
 }
