@@ -6,7 +6,7 @@ let me, O = {}, tab = '', F = {}, page = 0, rows = [], picked = new Set(), path 
 let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null, systemSubTab = 'storage', backupBusy = false, driveState = null, driveFiles = [], backupSched = null, localBackups = [];
 
 /* ---------- dynamic BM permissions ---------- */
-const IMPORTANT_PERMS = new Set(['calls.view', 'calls.respond', 'companies.view', 'users.view', 'users.edit', 'companies.delete']);
+const IMPORTANT_PERMS = new Set(['calls.view', 'calls.respond', 'calls.delete', 'companies.view', 'users.view', 'users.edit', 'companies.delete']);
 const PERM_FALLBACK_NAMES = {
   'companies.view': 'View Companies & L-Codes',
   'companies.add': 'Add Company',
@@ -19,6 +19,8 @@ const PERM_FALLBACK_NAMES = {
   'users.edit': 'Edit / Manage Staff Users',
   'calls.view': 'View All Cancel Calls',
   'calls.respond': 'Manage Call Status',
+  'calls.edit': 'Edit Cancel Call',
+  'calls.delete': 'Delete Cancel Call',
   'calls.export': 'Export Calls',
   'reports.view': 'View Reports & Analytics',
   'settings.broadcast': 'Send Broadcast Alerts',
@@ -316,13 +318,20 @@ const LISTS = {
     <label class="acts">${x.status === 'Pending' ? `<input type="checkbox" data-pick="${x.id}" ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.ticket_no)}">` : ''}<b>${esc(x.ticket_no)}</b></label><span>${badge(x)}</span></div>
     <div class="kv"><span>Company</span><span>${esc(x.company)}${x.account_deleted ? ' <b style="color:var(--er)">(Deleted Account)</b>' : ''} (${esc(x.lcode)})</span><span>Customer</span><span>${esc(x.customer_name || '—')}</span><span>Created Date</span><span>${fd(x.created_date)}</span><span>Submitted</span><span>${ft(x.submitted_at)} · ${age(x)}</span><span>ESA Remarks</span><span>${esc(x.remarks)}</span>${x.response_remark ? `<span>Response</span><span>${esc(x.response_remark)} — ${x.sde_deleted ? '<b style="color:var(--er)">SDE Gone</b>' : esc(x.sde || '—')}</span>` : ''}</div>
     ${x.status === 'Pending' ? btn('approve', 'Approve', x.id, 'ok') + ' ' + btn('reject', 'Reject', x.id, 'no') : ''}</div>`).join(''),
-  records: () => table(['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks'], rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.7rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.72rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td>${esc(x.remarks)}</td></tr>`).join(''))
+  records: () => {
+    const canCrud = me?.role === 'admin' || me?.role === 'bm';
+    const heads = ['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks', ...(canCrud ? ['Actions'] : [])];
+    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.7rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.72rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td>${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
+  }
 };
 function detail(id) {
   const x = rows.find(r => r.id === id);
   if (!x) return;
   const kv = [['Customer', x.customer_name || '—'], ['Company', x.company + (x.account_deleted ? ' (Deleted Account)' : '')], ['L-Code', x.lcode], ['Account Status', x.account_deleted ? 'Deleted Account' : 'Active'], ['Created Date', fd(x.created_date)], ['Submitted At', ft(x.submitted_at)], ['ESA Remarks', x.remarks], ['SDE', x.sde_deleted ? 'SDE Gone' : (x.sde || '—')], ['SDE Response', x.response_remark || '—'], ['Responded At', ft(x.responded_at) || '—']];
-  modal(`<h2>Ticket ${esc(x.ticket_no)}</h2><div class="kv"><span>Status</span><span>${badge(x)}</span>${kv.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>`);
+  const crudBar = (me?.role === 'admin' || me?.role === 'bm')
+    ? `<div class="acts" style="justify-content:flex-end;margin-top:14px">${btn('call_edit', `${ico('edit', 13)} Edit Call`, x.id)} ${btn('call_delete', `${ico('trash', 13)} Delete Call`, x.id, 'no')}</div>`
+    : '';
+  modal(`<h2>Ticket ${esc(x.ticket_no)}</h2><div class="kv"><span>Status</span><span>${badge(x)}</span>${kv.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>${crudBar}`);
 }
 
 /* ---------- export & import helpers ---------- */
@@ -2862,6 +2871,69 @@ const ACTIONS = {
   page: id => { page = +id; picked.clear(); load(); },
   reset: () => go(tab),
   detail,
+  call_edit: id => {
+    if (me?.role === 'bm' && !hasPerm('calls.edit')) return showPermissionDeniedModal('calls.edit');
+    const x = rows.find(r => r.id === id);
+    if (!x) return;
+    const lcOpts = (O.lcodes || []).map(l => `<option value="${esc(l.id)}" ${l.id === x.lcode_id ? 'selected' : ''}>${esc(l.lcode)} — ${esc(l.company)}</option>`).join('');
+    modal(`<h2>Edit Cancel Call (${esc(x.ticket_no)})</h2>
+      <form class="frm" id="call_edit_form">
+        <div><label class="l" for="ce_tk">Ticket Number *</label><input id="ce_tk" value="${esc(x.ticket_no)}" required minlength="7" maxlength="40" autocapitalize="characters"></div>
+        <div><label class="l" for="ce_cust">Customer Name</label><input id="ce_cust" value="${esc(x.customer_name || '')}" maxlength="100"></div>
+        <div><label class="l" for="ce_date">Created Date *</label><input id="ce_date" type="date" value="${esc((x.created_date || '').slice(0, 10))}" required></div>
+        <div><label class="l" for="ce_lc">L-Code / Company</label><select id="ce_lc"><option value="">Keep Current (${esc(x.lcode)})</option>${lcOpts}</select></div>
+        <div><label class="l" for="ce_st">Status</label><select id="ce_st">
+          <option value="Pending" ${x.status === 'Pending' ? 'selected' : ''}>Pending</option>
+          <option value="Approved" ${x.status === 'Approved' ? 'selected' : ''}>Approved</option>
+          <option value="Rejected" ${x.status === 'Rejected' ? 'selected' : ''}>Rejected</option>
+        </select></div>
+        <div><label class="l" for="ce_urg">Priority</label><select id="ce_urg">
+          <option value="false" ${!x.urgent ? 'selected' : ''}>Normal</option>
+          <option value="true" ${x.urgent ? 'selected' : ''}>Urgent</option>
+        </select></div>
+        <div class="full"><label class="l" for="ce_rem">ESA Remarks *</label><textarea id="ce_rem" rows="2" required maxlength="500">${esc(x.remarks || '')}</textarea></div>
+        <div class="full"><label class="l" for="ce_resp">Response Remark</label><textarea id="ce_resp" rows="2" maxlength="500">${esc(x.response_remark || '')}</textarea></div>
+        <div class="full row" style="justify-content:flex-end;gap:10px;margin-top:8px">
+          <button type="button" class="btn" data-act="close">Cancel</button>
+          <button type="submit" class="btn pri">Save Changes</button>
+        </div>
+      </form>`);
+    $('#call_edit_form').onsubmit = async e => {
+      e.preventDefault();
+      const b = $('#call_edit_form button[type=submit]');
+      b.disabled = true;
+      const r = await call('api_call_crud', {
+        p_action: 'update',
+        d: {
+          id: x.id,
+          ticket_no: $('#ce_tk').value.trim(),
+          customer_name: $('#ce_cust').value.trim(),
+          created_date: $('#ce_date').value,
+          lcode_id: $('#ce_lc').value || null,
+          status: $('#ce_st').value,
+          urgent: $('#ce_urg').value === 'true',
+          remarks: $('#ce_rem').value.trim(),
+          response_remark: $('#ce_resp').value.trim()
+        }
+      });
+      b.disabled = false;
+      if (!r || r.error) return;
+      document.querySelectorAll('.ov').forEach(el => el.remove());
+      toast('Cancel call updated');
+      await Promise.all([load(), ...(tab === 'records' && (me.role === 'admin' || hasPerm('reports.view')) ? [drawTrend()] : [])]);
+    };
+  },
+  call_delete: async id => {
+    if (me?.role === 'bm' && !hasPerm('calls.delete')) return showPermissionDeniedModal('calls.delete');
+    const x = rows.find(r => r.id === id);
+    if (!x) return;
+    if (!await ask(`Permanently delete cancel call "${x.ticket_no}" (${x.company})?`, { ok: 'Delete Call' })) return;
+    const r = await call('api_call_crud', { p_action: 'delete', d: { id: x.id } });
+    if (!r || r.error) return;
+    document.querySelectorAll('.ov').forEach(el => el.remove());
+    toast('Cancel call deleted');
+    await Promise.all([load(), ...(tab === 'records' && (me.role === 'admin' || hasPerm('reports.view')) ? [drawTrend()] : [])]);
+  },
   export: exportData,
   bulk_import: openBulkImport,
   esa_export: openEsaExport,
