@@ -24,7 +24,7 @@ const VIEWS = {
     field('lcode', 'Primary L-Code *', 'required maxlength="30" autocapitalize="characters" placeholder="e.g. L123"')
     + field('company', 'Company Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
     + '<button class="btn pri">Register ESA</button>',
-    '<a href="index.html">Already registered? ESA Login</a>'
+    '<a href="index.html">Already registered? ESA Login</a><a href="staff_register.html" style="margin-top:6px;opacity:0.85">Staff Registration (SDE / BM) →</a>'
   ],
   register: () => VIEWS.esa_register(),
   staff: () => {

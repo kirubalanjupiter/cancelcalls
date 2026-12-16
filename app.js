@@ -615,16 +615,20 @@ const LISTS = {
     ${x.status === 'Pending' ? btn('approve', 'Approve', x.id, 'ok') + ' ' + btn('reject', 'Reject', x.id, 'no') : ''}</div>`).join(''),
   records: () => {
     const canCrud = me?.role === 'admin' || me?.role === 'bm';
+    const canEdit = me?.role === 'admin' || hasPerm('calls.edit');
+    const canDel = me?.role === 'admin' || hasPerm('calls.delete');
     const heads = ['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks', ...(canCrud ? ['Actions'] : [])];
-    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.68rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.68rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td class="col-remarks">${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
+    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.68rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.68rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td class="col-remarks">${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', canEdit ? 'Edit' : `${ico('lock', 12)} Edit`, x.id)} ${btn('call_delete', canDel ? 'Delete' : `${ico('lock', 12)} Delete`, x.id, 'no')}</td>` : ''}</tr>`).join(''));
   }
 };
 function detail(id) {
   const x = rows.find(r => r.id === id) || overviewRows.find(r => r.id === id);
   if (!x) return;
   const kv = [['Customer', x.customer_name || '—'], ['Company', x.company + (x.account_deleted ? ' (Deleted Account)' : '')], ['L-Code', x.lcode], ['Account Status', x.account_deleted ? 'Deleted Account' : 'Active'], ['Created Date', fd(x.created_date)], ['Submitted At', ft(x.submitted_at)], ['ESA Remarks', x.remarks], ['SDE', x.sde_deleted ? 'SDE Gone' : (x.sde || '—')], ['SDE Response', x.response_remark || '—'], ['Responded At', ft(x.responded_at) || '—']];
+  const canEdit = me?.role === 'admin' || hasPerm('calls.edit');
+  const canDel = me?.role === 'admin' || hasPerm('calls.delete');
   const crudBar = (me?.role === 'admin' || me?.role === 'bm')
-    ? `<div class="acts" style="justify-content:flex-end;margin-top:14px">${btn('call_edit', `${ico('edit', 13)} Edit Call`, x.id)} ${btn('call_delete', `${ico('trash', 13)} Delete Call`, x.id, 'no')}</div>`
+    ? `<div class="acts" style="justify-content:flex-end;margin-top:14px">${btn('call_edit', `${ico(canEdit ? 'edit' : 'lock', 13)} Edit Call`, x.id)} ${btn('call_delete', `${ico(canDel ? 'trash' : 'lock', 13)} Delete Call`, x.id, 'no')}</div>`
     : '';
   modal(`<h2>Ticket ${esc(x.ticket_no)}</h2><div class="kv"><span>Status</span><span>${badge(x)}</span>${kv.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>${crudBar}`);
 }
@@ -3758,9 +3762,10 @@ const ACTIONS = {
   },
   call_edit: id => {
     if (me?.role === 'bm' && !hasPerm('calls.edit')) return showPermissionDeniedModal('calls.edit');
-    const x = rows.find(r => r.id === id);
+    const x = rows.find(r => r.id === id) || overviewRows.find(r => r.id === id);
     if (!x) return;
-    const lcOpts = (O.lcodes || []).map(l => `<option value="${esc(l.id)}" ${l.id === x.lcode_id ? 'selected' : ''}>${esc(l.lcode)} — ${esc(l.company)}</option>`).join('');
+    const currentLcId = x.lcode_id || (O.lcodes || []).find(l => l.lcode === x.lcode)?.id || '';
+    const lcOpts = (O.lcodes || []).map(l => `<option value="${esc(l.id)}" ${l.id === currentLcId ? 'selected' : ''}>${esc(l.lcode)} — ${esc(l.company)}</option>`).join('');
     modal(`<h2>Edit Cancel Call (${esc(x.ticket_no)})</h2>
       <form class="frm" id="call_edit_form">
         <div><label class="l" for="ce_tk">Ticket Number *</label><input id="ce_tk" value="${esc(x.ticket_no)}" required minlength="7" maxlength="40" autocapitalize="characters"></div>
@@ -3805,19 +3810,27 @@ const ACTIONS = {
       if (!r || r.error) return;
       document.querySelectorAll('.ov').forEach(el => el.remove());
       toast('Cancel call updated');
-      await Promise.all([load(), ...(tab === 'records' && (me.role === 'admin' || hasPerm('reports.view')) ? [drawTrend()] : [])]);
+      const jobs = [];
+      if ($('#list')) jobs.push(load());
+      if ($('#stats') && typeof drawStats === 'function') jobs.push(drawStats());
+      if ($('#trend') && tab === 'records' && (me.role === 'admin' || hasPerm('reports.view'))) jobs.push(drawTrend());
+      await Promise.all(jobs);
     };
   },
   call_delete: async id => {
     if (me?.role === 'bm' && !hasPerm('calls.delete')) return showPermissionDeniedModal('calls.delete');
-    const x = rows.find(r => r.id === id);
+    const x = rows.find(r => r.id === id) || overviewRows.find(r => r.id === id);
     if (!x) return;
     if (!await ask(`Permanently delete cancel call "${x.ticket_no}" (${x.company})?`, { ok: 'Delete Call' })) return;
     const r = await call('api_call_crud', { p_action: 'delete', d: { id: x.id } });
     if (!r || r.error) return;
     document.querySelectorAll('.ov').forEach(el => el.remove());
     toast('Cancel call deleted');
-    await Promise.all([load(), ...(tab === 'records' && (me.role === 'admin' || hasPerm('reports.view')) ? [drawTrend()] : [])]);
+    const jobs = [];
+    if ($('#list')) jobs.push(load());
+    if ($('#stats') && typeof drawStats === 'function') jobs.push(drawStats());
+    if ($('#trend') && tab === 'records' && (me.role === 'admin' || hasPerm('reports.view'))) jobs.push(drawTrend());
+    await Promise.all(jobs);
   },
   export: exportData,
   bulk_import: openBulkImport,
