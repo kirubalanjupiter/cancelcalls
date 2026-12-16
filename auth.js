@@ -16,7 +16,7 @@ const VIEWS = {
     'ESA Login',
     'Enter your L-Code to continue.',
     field('lcode', 'L-Code', 'required autocomplete="username" autocapitalize="characters" placeholder="e.g. L123"') + keepBox + '<button class="btn pri">Login</button>',
-    '<a href="register.html">New ESA? Register your L-Code</a><a href="staff.html" style="margin-top:6px;opacity:0.85">Staff Portal (SDE / BM / Admin) →</a>'
+    '<a href="register.html">New ESA? Register your L-Code</a>'
   ],
   esa_register: () => [
     'ESA Registration',
@@ -24,7 +24,7 @@ const VIEWS = {
     field('lcode', 'Primary L-Code *', 'required maxlength="30" autocapitalize="characters" placeholder="e.g. L123"')
     + field('company', 'Company Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
     + '<button class="btn pri">Register ESA</button>',
-    '<a href="index.html">Already registered? ESA Login</a><a href="staff_register.html" style="margin-top:6px;opacity:0.85">Staff Registration (SDE / BM) →</a>'
+    '<a href="index.html">Already registered? ESA Login</a>'
   ],
   register: () => VIEWS.esa_register(),
   staff: () => {
@@ -41,15 +41,16 @@ const VIEWS = {
       ];
     }
     return [
-      'Staff Login',
-      'For SDE, BM and Super Admin.',
+      'SDE Login',
+      'Enter your Login ID and password to continue.',
       field('uid', 'Login ID', 'required autocomplete="username" placeholder="e.g. rahul@bluestar.com or admin"')
       + field('pass', 'Password', 'type="password" required autocomplete="current-password"')
       + keepBox
       + '<button class="btn pri">Login</button>',
-      '<a href="#forgot" id="to_forgot" style="font-weight:600;color:var(--pri,#0b6bcb)">' + ico('key', 14) + ' Forgot Password? (Use Secret Key)</a>'
-      + '<a href="staff_register.html">New SDE / BM? Register Staff Account</a>'
-      + '<a href="index.html" style="margin-top:6px;opacity:0.85">← Switch to ESA Login</a>'
+      '<div class="auth-mini-icons">'
+      + `<a href="#forgot" id="to_forgot" class="auth-mini-ic" title="Forgot Password? (Use Secret Key)" aria-label="Forgot Password? (Use Secret Key)">${ico('key', 12)}</a>`
+      + `<a href="staff_register.html" class="auth-mini-ic" title="New SDE / BM? Register Staff Account" aria-label="New SDE / BM? Register Staff Account">${ico('users', 12)}</a>`
+      + '</div>'
     ];
   },
   staff_register: () => [
@@ -64,13 +65,41 @@ const VIEWS = {
     + '<button class="btn pri">Register Staff</button>',
     '<a href="staff.html">Already registered? Staff Login</a>'
     + '<a href="staff.html#forgot">Forgot Password?</a>'
-    + '<a href="index.html" style="margin-top:6px;opacity:0.85">← ESA Portal</a>'
   ]
 };
 
 function draw() {
   const [title, sub, form, links] = VIEWS[page] ? VIEWS[page]() : VIEWS.esa();
-  $('#app').innerHTML = `<div class="auth"><div class="nu login"><img src="logo.svg" alt="Blue Star"><h1>${title}</h1><p class="mu">${sub}</p><form>${form}</form><div class="links">${links}</div></div></div>`;
+  const isStaffPage = page === 'staff' || page === 'staff_register';
+  $('#app').innerHTML = `
+    <div class="auth">
+      <div class="auth-split">
+        <section class="auth-hero">
+          <div class="auth-brand">
+            <img src="logo.svg" alt="Blue Star">
+            <span>Cancel Call Management</span>
+          </div>
+          <div class="auth-alert-pill">${ico('alert', 13)} Service Quality &amp; Rank Notice</div>
+          <h2>Reduce Avoidable Cancellations.<br>Protect Your Service Rank!</h2>
+          <p class="auth-hero-sub">High cancellation activity can impact your service performance and ranking. Please verify customer availability and resolve avoidable issues before logging a cancel call.</p>
+          <ul class="auth-tips">
+            <li><span class="auth-tip-ic">${ico('check', 13)}</span><span><b>Verify First:</b> Confirm with the customer before raising a cancellation request.</span></li>
+            <li><span class="auth-tip-ic">${ico('edit', 13)}</span><span><b>Accurate Remarks:</b> Enter clear, genuine reasons to avoid rejections.</span></li>
+            <li><span class="auth-tip-ic">${ico('shield', 13)}</span><span><b>Protect Your Rank:</b> Keep cancellation counts low for better service standing.</span></li>
+          </ul>
+        </section>
+        <section class="nu login">
+          <div class="auth-portal-switch">
+            <a href="index.html" class="auth-sw ${!isStaffPage ? 'on' : ''}">ESA Portal</a>
+            <a href="staff.html" class="auth-sw ${isStaffPage ? 'on' : ''}">SDE Portal</a>
+          </div>
+          <h1>${title}</h1>
+          <p class="mu">${sub}</p>
+          <form>${form}</form>
+          <div class="links">${links}</div>
+        </section>
+      </div>
+    </div>`;
   $('form').onsubmit = submit;
   $('#to_forgot')?.addEventListener('click', e => { e.preventDefault(); location.hash = '#forgot'; draw(); });
   $('#back_login')?.addEventListener('click', e => { e.preventDefault(); history.pushState('', document.title, window.location.pathname); draw(); });

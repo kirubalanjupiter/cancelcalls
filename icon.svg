@@ -1,9 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="4" fill="#004F9F"/>
-  <rect x="5" y="5" width="54" height="54" rx="1.5" fill="#FFFFFF"/>
-  <g fill="none" stroke="#004F9F" stroke-width="3.2" stroke-linejoin="miter" stroke-miterlimit="10" stroke-linecap="butt">
-    <path d="M10.6,27.05 L53.4,27.05 L18.77,52.2 L23.83,36.66 Z"/>
-    <path d="M28.3,22.9 L32,11.5 L35.7,22.9"/>
-    <path d="M35.5,45.14 L45.23,52.2 L41.52,40.8"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bsIconGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#004F9F"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="bsStarGrad" x1="16" y1="14" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bsIconGrad)"/>
+  <rect x="3" y="3" width="58" height="58" rx="15" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path d="M32 13.5L36.8 25.1L49.3 26.1L39.8 34.3L42.7 46.5L32 40L21.3 46.5L24.2 34.3L14.7 26.1L27.2 25.1L32 13.5Z" fill="url(#bsStarGrad)" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="49" cy="49" r="9.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2"/>
+  <path d="M45.3 49.2L47.8 51.7L52.8 46.6" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

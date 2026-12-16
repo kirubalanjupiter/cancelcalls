@@ -2,7 +2,9 @@
 const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
-let me, O = {}, tab = '', F = {}, page = 0, rows = [], picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
+let me, O = {}, tab = '', F = {}, page = 0, rows = [], overviewRows = [], ovListCache = { pending: [], approved: [] }, ovPendingExpanded = false, ovLastData = null, picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
+let sidebarCollapsed = (() => { try { return localStorage.getItem('cc_sb_col') === '1'; } catch { return false; } })();
+let rankPeriod = 'thismonth', rankFrom = '', rankTo = '';
 let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null, systemSubTab = 'storage', backupBusy = false, driveState = null, driveFiles = [], backupSched = null, localBackups = [];
 
 /* ---------- dynamic BM permissions ---------- */
@@ -167,35 +169,120 @@ function ask(title, { input, type, value = '', ok = 'Confirm' } = {}) {
 
 /* ---------- layout ---------- */
 function tabsFor() {
-  if (me.role === 'esa') return [['home', 'New Cancel Call'], ['mycalls', 'My Cancel Calls'], ['profile', 'Profile']];
+  if (me.role === 'esa') return [['home', 'Dashboard'], ['mycalls', 'My Calls'], ['esa_analytics', 'Analytics'], ['esa_export', 'Export Cancel Calls'], ['profile', 'My Profile']];
   if (me.role === 'sde') return [
     ['calls', 'Cancel Calls'],
     ['sde_analytics', 'Analytics & Call Performance'],
+    ['ranking', 'Cancellation Ranking'],
     ['sde_export', 'Export Cancel Calls'],
     ['sde_companies', 'My Selected Companies & Assigned L-Codes'],
     ['sde_profile', 'SDE Profile']
   ];
-  if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['dir', 'Companies & L-Codes']];
+  if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['ranking', 'Cancellation Ranking'], ['dir', 'Companies & L-Codes']];
   if (me.role === 'bm') {
     const t = [];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) t.push(['manage', 'Manage']);
     t.push(['records', 'Records']);
+    if (hasPerm('reports.view')) t.push(['ranking', 'Cancellation Ranking']);
     t.push(['dir', 'Companies & L-Codes']);
     return t;
   }
   return [['records', 'Records'], ['dir', 'Companies & L-Codes']];
 }
+function sidebarItemsFor() {
+  if (me.role === 'esa') return [
+    { act: 'tab', id: 'home', icon: 'grid', label: 'Dashboard' },
+    { act: 'tab', id: 'mycalls', icon: 'list', label: 'My Calls' },
+    { act: 'tab', id: 'esa_analytics', icon: 'analytics', label: 'Analytics' },
+    { act: 'bulk_import', id: '', icon: 'upload', label: 'Import' },
+    { act: 'tab', id: 'esa_export', icon: 'download', label: 'Export' }
+  ];
+  if (me.role === 'sde') return [
+    { act: 'tab', id: 'calls', icon: 'list', label: 'Cancel Calls' },
+    { act: 'tab', id: 'sde_analytics', icon: 'analytics', label: 'Analytics' },
+    { act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' },
+    { act: 'tab', id: 'sde_companies', icon: 'building', label: 'My Companies' },
+    { act: 'tab', id: 'sde_export', icon: 'download', label: 'Export' }
+  ];
+  if (me.role === 'admin') return [
+    { act: 'tab', id: 'manage', icon: 'settings', label: 'Manage' },
+    { act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' },
+    { act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' },
+    { act: 'tab', id: 'dir', icon: 'building', label: 'Companies & L-Codes' }
+  ];
+  if (me.role === 'bm') {
+    const items = [];
+    if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) {
+      items.push({ act: 'tab', id: 'manage', icon: 'settings', label: 'Manage' });
+    }
+    items.push({ act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' });
+    if (hasPerm('reports.view')) {
+      items.push({ act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' });
+    }
+    items.push({ act: 'tab', id: 'dir', icon: 'building', label: 'Companies & L-Codes' });
+    return items;
+  }
+  return [];
+}
+
 function shell() {
-  const label = me.role === 'esa' ? `${me.company} · ${me.lcode}` : `${me.name} (${RN[me.role]})`;
-  $('#app').innerHTML = `<div class="wrap">
-    <header class="nu bar"><div class="brand"><img src="logo.svg" alt="Blue Star"><h1>Cancel Call Management</h1></div>
-    <div class="acts"><span class="chip">${esc(label)}</span><button class="btn sm bell" data-act="notes" id="bell">${ico('bell', 14)} Alerts</button>${btn('logout', 'Logout')}</div></header>
-    <nav class="tabs">${tabsFor().map(([k, l]) => `<button class="btn ${k === tab ? 'on' : ''}" data-act="tab" data-id="${k}">${l}</button>`).join('')}</nav>
-    <main id="main"></main></div>`;
+  const displayName = me.role === 'esa' ? (me.company || me.lcode) : (me.name || me.user_id || RN[me.role]);
+  const initials = String(displayName || 'U').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const navItems = sidebarItemsFor();
+  const activeTabObj = tabsFor().find(([k]) => k === tab);
+  const pageTitle = activeTabObj ? activeTabObj[1] : 'Dashboard Overview';
+  const profileTab = me.role === 'esa' ? 'profile' : (me.role === 'sde' ? 'sde_profile' : '');
+
+  $('#app').innerHTML = `
+    <div class="app-shell ${sidebarCollapsed ? 'collapsed' : ''}" id="app_shell">
+      <div class="sb-backdrop" data-act="sb_close"></div>
+      <aside class="sb" id="sidebar">
+        <div class="sb-top">
+          <div class="sb-brand">
+            <img src="icon.svg" alt="Blue Star">
+            <span class="sb-brand-txt"><b>Cancel Call</b><small>Portal</small></span>
+          </div>
+          <button type="button" class="sb-toggle" data-act="sb_collapse" title="Collapse sidebar" aria-label="Collapse sidebar">${ico('menu', 15)}</button>
+        </div>
+        <div class="sb-label">MAIN MENU</div>
+        <nav class="sb-nav">
+          ${navItems.map(it => `<button type="button" class="sb-item ${it.act === 'tab' && it.id === tab ? 'on' : ''}" data-act="${it.act}" data-id="${esc(it.id)}" title="${esc(it.label)}">${ico(it.icon, 16)}<span>${esc(it.label)}</span></button>`).join('')}
+        </nav>
+        <div class="sb-foot">
+          <div class="sb-user">
+            <div class="sb-avatar">${esc(initials)}</div>
+            <div class="sb-user-info">
+              <div class="sb-user-name">${esc(displayName)}</div>
+              <div class="sb-user-meta">
+                <span class="sb-role">${esc(RN[me.role] || me.role)}</span>
+                ${me.role === 'esa' && me.lcode ? `<code>${esc(me.lcode)}</code>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="sb-foot-acts">
+            ${profileTab ? `<button type="button" class="sb-item ${tab === profileTab ? 'on' : ''}" data-act="tab" data-id="${profileTab}" title="My Profile">${ico('user', 15)}<span>My Profile</span></button>` : ''}
+            <button type="button" class="sb-item danger" data-act="logout" title="Sign Out">${ico('logout', 15)}<span>Sign Out</span></button>
+          </div>
+        </div>
+      </aside>
+      <div class="app-main">
+        <header class="topbar">
+          <div class="topbar-l">
+            <button type="button" class="sb-mob-btn" data-act="sb_open" aria-label="Open menu">${ico('menu', 18)}</button>
+            <h1 class="topbar-title">${esc(pageTitle)}</h1>
+          </div>
+          <div class="acts">
+            <button class="btn sm bell" data-act="notes" id="bell">${ico('bell', 14)} Alerts</button>
+          </div>
+        </header>
+        <main id="main" class="main-pad"></main>
+      </div>
+    </div>`;
   drawBell();
 }
 async function go(next) {
   tab = next; page = 0; F = {}; path = []; picked.clear(); view++;
+  ovPendingExpanded = false;
   history.replaceState(null, '', '#' + tab);
   shell();
   await VIEWS[tab]();
@@ -268,6 +355,209 @@ const statCard = (k, label, value, clickable = false) => {
 const statCards = (c, clickable) => [['', 'Total Calls', c?.all ?? 0], ...STATUS.map(s => [s, s + ' Calls', c?.[s] ?? 0])]
   .map(([k, l, n]) => statCard(k, l, n, clickable)).join('');
 
+function compute7DayTrendFromRows(list) {
+  const today = istDate();
+  const days = [];
+  for (let i = -6; i <= 0; i++) days.push({ d: addDaysIso(today, i), n: 0 });
+  const map = new Map(days.map(x => [x.d, x]));
+  (list || []).forEach(r => {
+    if (!r.submitted_at) return;
+    const d = istDate(r.submitted_at);
+    if (map.has(d)) map.get(d).n++;
+  });
+  return days;
+}
+
+function renderOverviewSkeleton() {
+  const bars = Array(7).fill('<div class="ov-bar" style="height:6px"></div>').join('');
+  const skelMini = `<div class="ov-stack cnt-1"><div class="ov-stack-item layer-0 static"><span class="ov-mini-ico amber">${ico('clock', 13)}</span><span class="ov-mini-body"><div class="ov-skel-line" style="width:65%;margin-bottom:4px"></div><div class="ov-skel-line" style="width:45%;height:8px"></div></span></div></div>`;
+  const skelMiniOk = `<div class="ov-stack cnt-1"><div class="ov-stack-item layer-0 static"><span class="ov-mini-ico green">${ico('check', 13)}</span><span class="ov-mini-body"><div class="ov-skel-line" style="width:65%;margin-bottom:4px"></div><div class="ov-skel-line" style="width:45%;height:8px"></div></span></div></div>`;
+  return `
+    <div class="ov-card">
+      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span><span class="ov-pill ov-pill-blue">…</span></div>
+      <div class="ov-bars">${bars}</div>
+      <div class="ov-foot"><div class="ov-title">Total Requests</div><div class="ov-val">…</div><div class="ov-sub">Logged requests, last 7 days shown above</div></div>
+    </div>
+    <div class="ov-card">
+      <div class="ov-head"><span class="ov-kicker">Pending Calls</span><span class="ov-pill ov-pill-amber">…</span></div>
+      ${skelMini}
+      <div class="ov-foot"><div class="ov-title">Pending Review</div><div class="ov-val">…</div><div class="ov-sub">Requests waiting on an SDE decision</div></div>
+    </div>
+    <div class="ov-card">
+      <div class="ov-head"><span class="ov-kicker">Completed Calls</span><span class="ov-pill ov-pill-green">…</span></div>
+      ${skelMiniOk}
+      <div class="ov-foot"><div class="ov-title">Approved</div><div class="ov-val">…</div><div class="ov-sub">Successfully cancelled requests</div></div>
+    </div>
+    <div class="ov-card danger">
+      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span><span class="ov-pill ov-pill-red">…</span></div>
+      <div class="ov-danger-strip"><span class="ov-mini-ico red">${ico('x', 13)}</span><span class="ov-danger-txt">Too Many Cancels? Protect Your Service Rank!</span></div>
+      <div class="ov-foot"><div class="ov-title">Rejected</div><div class="ov-val">…</div></div>
+    </div>
+  `;
+}
+
+function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role }) {
+  const total = Number(counts?.all || 0);
+  const pending = Number(counts?.Pending || 0);
+  const approved = Number(counts?.Approved || 0);
+  const rejected = Number(counts?.Rejected || 0);
+
+  const pendingPct = total ? Math.round((pending / total) * 100) : 0;
+  const approvedPct = total ? Math.round((approved / total) * 100) : 0;
+  const rejectedPct = total ? Math.round((rejected / total) * 100) : 0;
+
+  const barsData = (trend7 && trend7.length ? trend7.slice(-7) : compute7DayTrendFromRows([]));
+  const maxBar = Math.max(1, ...barsData.map(x => Number(x.n || 0)));
+  const todayCount = Number(barsData[barsData.length - 1]?.n || 0);
+
+  const barsHtml = barsData.map(x => {
+    const n = Number(x.n || 0);
+    const h = n > 0 ? Math.max(12, Math.round((n / maxBar) * 42)) : 6;
+    return `<div class="ov-bar ${n > 0 ? 'has' : ''}" style="height:${h}px" title="${esc(fd(x.d))}: ${n} request${n === 1 ? '' : 's'}"></div>`;
+  }).join('');
+
+  const buildStrip = (item, kind, layerCls) => {
+    const isAmber = kind === 'pending';
+    const iconHtml = isAmber ? ico('clock', 13) : ico('check', 13);
+    const icoCls = isAmber ? 'amber' : 'green';
+    if (role === 'sde') {
+      const sub = isAmber
+        ? `${item.count} Pending Call${item.count === 1 ? '' : 's'}`
+        : `${item.count} Completed Call${item.count === 1 ? '' : 's'}`;
+      if (isAmber) {
+        return `<button type="button" class="ov-stack-item ${layerCls}" data-act="sde_co_drilldown" data-id="${esc(item.name)}">
+          <span class="ov-mini-ico ${icoCls}">${iconHtml}</span>
+          <span class="ov-mini-body">
+            <div class="ov-mini-title">${esc(item.name)}</div>
+            <div class="ov-mini-sub">${esc(sub)}</div>
+          </span>
+        </button>`;
+      }
+      return `<div class="ov-stack-item ${layerCls} static">
+        <span class="ov-mini-ico ${icoCls}">${iconHtml}</span>
+        <span class="ov-mini-body">
+          <div class="ov-mini-title">${esc(item.name)}</div>
+          <div class="ov-mini-sub">${esc(sub)}</div>
+        </span>
+      </div>`;
+    }
+    return `<button type="button" class="ov-stack-item ${layerCls}" data-act="detail" data-id="${esc(item.id)}">
+      <span class="ov-mini-ico ${icoCls}">${iconHtml}</span>
+      <span class="ov-mini-body">
+        <div class="ov-mini-title">${esc(item.customer_name || item.company || 'Customer')}</div>
+        <div class="ov-mini-sub">${esc(item.ticket_no)}</div>
+      </span>
+    </button>`;
+  };
+
+  const renderPendingSection = items => {
+    if (!items || !items.length) return `<div class="ov-mini-empty">No pending requests</div>`;
+    const visible = items.slice(0, 3);
+    return `<div class="ov-stack cnt-${visible.length}">${visible.map((it, i) => buildStrip(it, 'pending', `layer-${i}`)).join('')}</div>`;
+  };
+
+  const renderCompletedSection = items => {
+    if (!items || !items.length) return `<div class="ov-mini-empty">No completed calls yet</div>`;
+    const visible = items.slice(0, 3);
+    return `<div class="ov-stack ltr cnt-${visible.length}">${visible.map((it, i) => buildStrip(it, 'approved', `layer-${i}`)).join('')}</div>`;
+  };
+
+  return `
+    <div class="ov-card">
+      <div class="ov-head">
+        <span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span>
+        <span class="ov-pill ov-pill-blue">${todayCount} Today</span>
+      </div>
+      <div class="ov-bars">${barsHtml}</div>
+      <div class="ov-foot">
+        <div class="ov-title">Total Requests</div>
+        <div class="ov-val">${total}</div>
+        <div class="ov-sub">Logged requests, last 7 days shown above</div>
+      </div>
+    </div>
+
+    <div class="ov-card ${pendingItems?.length ? 'clickable-card' : ''}" ${pendingItems?.length ? 'data-act="ov_list" data-id="pending" title="Click to view all pending requests"' : ''}>
+      <div class="ov-head">
+        <span class="ov-kicker">Pending Calls</span>
+        <span class="ov-pill ov-pill-amber">${pendingPct}%</span>
+      </div>
+      ${renderPendingSection(pendingItems)}
+      <div class="ov-foot">
+        <div class="ov-title">Pending Review</div>
+        <div class="ov-val">${pending}</div>
+        <div class="ov-sub">Requests waiting on an SDE decision</div>
+      </div>
+    </div>
+
+    <div class="ov-card ${approvedItems?.length ? 'clickable-card' : ''}" ${approvedItems?.length ? 'data-act="ov_list" data-id="approved" title="Click to view all completed calls"' : ''}>
+      <div class="ov-head">
+        <span class="ov-kicker">Completed Calls</span>
+        <span class="ov-pill ov-pill-green">${approvedPct}%</span>
+      </div>
+      ${renderCompletedSection(approvedItems)}
+      <div class="ov-foot">
+        <div class="ov-title">Approved</div>
+        <div class="ov-val">${approved}</div>
+        <div class="ov-sub">Successfully cancelled requests</div>
+      </div>
+    </div>
+
+    <div class="ov-card danger ${rejected > 0 ? 'clickable' : ''}" ${rejected > 0 ? 'data-act="ov_rejected_filter"' : ''}>
+      <div class="ov-head">
+        <span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span>
+        <span class="ov-pill ov-pill-red">${rejectedPct}%</span>
+      </div>
+      <div class="ov-danger-strip">
+        <span class="ov-mini-ico red">${ico('x', 13)}</span>
+        <span class="ov-danger-txt">Too Many Cancels? Protect Your Service Rank!</span>
+      </div>
+      <div class="ov-foot">
+        <div class="ov-title">Rejected</div>
+        <div class="ov-val">${rejected}</div>
+        <div class="ov-sub">${rejected > 0 ? 'Click to review rejected calls' : 'No rejected calls'}</div>
+      </div>
+    </div>
+  `;
+}
+
+async function updateOverviewStats(el, counts, { role, preloadedRows = null, clickableRejected = false } = {}) {
+  if (!el) return;
+  el.classList.add('ov-grid');
+  const v = view;
+
+  const needReport = role !== 'bm' || hasPerm('reports.view');
+  const [rep, pendingRes, approvedRes] = await Promise.all([
+    needReport ? call('api_report', { f: {} }, true) : Promise.resolve(null),
+    preloadedRows
+      ? Promise.resolve({ rows: preloadedRows.filter(x => x.status === 'Pending') })
+      : call('api_calls', { f: { status: 'Pending' }, p_limit: 200, p_offset: 0 }, true),
+    call('api_calls', { f: { status: 'Approved' }, p_limit: 200, p_offset: 0 }, true)
+  ]);
+  if (v !== view || !document.body.contains(el)) return;
+
+  const pRows = pendingRes?.rows || [];
+  const aRows = approvedRes?.rows || [];
+  overviewRows = [...pRows, ...aRows];
+
+  const groupByCompany = list => {
+    const m = new Map();
+    list.forEach(x => {
+      const name = x.company || '—';
+      if (!m.has(name)) m.set(name, { name, count: 0 });
+      m.get(name).count++;
+    });
+    return [...m.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  };
+
+  const pendingItems = role === 'sde' ? groupByCompany(pRows) : pRows;
+  const approvedItems = role === 'sde' ? groupByCompany(aRows) : aRows;
+  ovListCache = { pending: pendingItems, approved: approvedItems };
+  const trend7 = rep?.trend?.length ? rep.trend.slice(-7) : compute7DayTrendFromRows([...pRows, ...aRows]);
+
+  ovLastData = { counts, trend7, pendingItems, approvedItems, role };
+  el.innerHTML = renderOverviewCards(ovLastData);
+}
+
 /* Reload the current list (after paging, filtering or new data) */
 async function load() {
   if (!['mycalls', 'calls', 'records'].includes(tab)) return;
@@ -305,14 +595,19 @@ async function load() {
   }
   rows = r.rows;
   picked = new Set([...picked].filter(id => rows.some(x => x.id === id && x.status === 'Pending')));
-  if ($('#stats')) $('#stats').innerHTML = statCards(r.counts, tab !== 'records');
+  if ($('#stats')) {
+    updateOverviewStats($('#stats'), r.counts, {
+      role: me?.role,
+      clickableRejected: tab !== 'records'
+    });
+  }
   if (tab === 'mycalls') document.querySelectorAll('[data-act="esa_status"]').forEach(b => b.classList.toggle('on', b.dataset.id === (F.status || '')));
   if ($('#list')) $('#list').innerHTML = (rows.length ? (LISTS[tab] ? LISTS[tab]() : LISTS.home()) : empty(tab === 'calls' && !O.mine.length ? 'Select companies first. Their Cancel Calls will appear here.' : 'No calls found.')) + pager(r.total, size);
   drawBulk();
 }
 
 const LISTS = {
-  home: () => table(['Ticket', 'Customer', 'Created', 'Remarks', 'Status', 'SDE Response', ''], rows.map(x => `<tr><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}<div class="mu small">sent ${age(x)}</div></td><td>${esc(x.remarks)}</td><td>${badge(x)}</td><td>${esc(x.response_remark || '—')}<div class="mu small">${ft(x.responded_at)}</div></td><td>${x.status === 'Pending' ? btn('withdraw', 'Remove', x.id, 'no') : x.status === 'Rejected' ? btn('resubmit', 'Resubmit', x.id) : ''}</td></tr>`).join('')),
+  home: () => table(['Ticket', 'Customer', 'Created', 'Remarks', 'Status', 'SDE Response'], rows.map(x => `<tr><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}<div class="mu small">sent ${age(x)}</div></td><td class="col-remarks">${esc(x.remarks)}</td><td>${badge(x)}</td><td>${x.status === 'Pending' ? btn('withdraw', 'Remove', x.id, 'no') : `${esc(x.response_remark || '—')}<div class="mu small">${ft(x.responded_at)}</div>${x.status === 'Rejected' ? `<div style="margin-top:4px">${btn('resubmit', 'Resubmit', x.id)}</div>` : ''}`}</td></tr>`).join('')),
   mycalls: () => LISTS.home(),
   calls: () => rows.map(x => `<div class="cc"><div class="row">
     <label class="acts">${x.status === 'Pending' ? `<input type="checkbox" data-pick="${x.id}" ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.ticket_no)}">` : ''}<b>${esc(x.ticket_no)}</b></label><span>${badge(x)}</span></div>
@@ -321,11 +616,11 @@ const LISTS = {
   records: () => {
     const canCrud = me?.role === 'admin' || me?.role === 'bm';
     const heads = ['Ticket', 'Customer', 'Created', 'Company', 'L-Code', 'SDE', 'Status', 'Remarks', ...(canCrud ? ['Actions'] : [])];
-    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.7rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.72rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td>${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
+    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.68rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.68rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td class="col-remarks">${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
   }
 };
 function detail(id) {
-  const x = rows.find(r => r.id === id);
+  const x = rows.find(r => r.id === id) || overviewRows.find(r => r.id === id);
   if (!x) return;
   const kv = [['Customer', x.customer_name || '—'], ['Company', x.company + (x.account_deleted ? ' (Deleted Account)' : '')], ['L-Code', x.lcode], ['Account Status', x.account_deleted ? 'Deleted Account' : 'Active'], ['Created Date', fd(x.created_date)], ['Submitted At', ft(x.submitted_at)], ['ESA Remarks', x.remarks], ['SDE', x.sde_deleted ? 'SDE Gone' : (x.sde || '—')], ['SDE Response', x.response_remark || '—'], ['Responded At', ft(x.responded_at) || '—']];
   const crudBar = (me?.role === 'admin' || me?.role === 'bm')
@@ -843,7 +1138,7 @@ function renderCompaniesLcodes() {
       : '<span class="mu">No L-Codes</span>';
     return `<tr>
       <td><b>${esc(c.name)}</b></td>
-      <td>${lcHtml}</td>
+      <td class="col-chips">${lcHtml}</td>
       <td>${lcs.length}</td>
       <td class="acts">
         ${btn('open_edit_company', 'Edit', c.id)}
@@ -872,7 +1167,7 @@ function renderMapping() {
     const compNames = compIds.map(cid => (O.companies || []).find(c => c.id === cid)?.name).filter(Boolean);
     return `<tr>
       <td><b>${esc(s.name || s.user_id)}</b><div class="mu small">${esc(s.user_id)}</div></td>
-      <td>${compNames.length ? compNames.map(n => `<span class="chip" style="margin:2px 4px 2px 0;display:inline-block">${esc(n)}</span>`).join(' ') : '<span class="mu">None assigned</span>'}</td>
+      <td class="col-chips">${compNames.length ? compNames.map(n => `<span class="chip" style="margin:2px 4px 2px 0;display:inline-block">${esc(n)}</span>`).join(' ') : '<span class="mu">None assigned</span>'}</td>
       <td><b>${compIds.length}</b></td>
       <td>${btn('open_map_sde', 'Assign Companies', s.id, 'pri')}</td>
     </tr>`;
@@ -1069,8 +1364,8 @@ function openLcodeImportPreview(previewRows, fileName) {
         <td class="mu small">${esc(r.currentInfo)}</td>
         <td><span class="pill ${r.pillCls}">${esc(r.status)}</span></td>
         <td>${r.needsUpdate
-          ? `<label class="ck plain" style="margin:0"><input type="checkbox" data-lc-upd="${i}" ${r.allowReassign ? 'checked' : ''}><span>Update</span></label>`
-          : (r.valid ? '<span class="mu small">Include</span>' : '<span class="mu small">Skip</span>')}</td>
+        ? `<label class="ck plain" style="margin:0"><input type="checkbox" data-lc-upd="${i}" ${r.allowReassign ? 'checked' : ''}><span>Update</span></label>`
+        : (r.valid ? '<span class="mu small">Include</span>' : '<span class="mu small">Skip</span>')}</td>
       </tr>`).join('');
 
     modal(`
@@ -1185,6 +1480,7 @@ function showLcodeImportSummary(res) {
 const VIEWS = {
   async home() {
     $('#main').innerHTML = `
+      <div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div>
       <form class="nu card" id="newcall">
         <div class="row">
           <h2>New Cancel Call</h2>
@@ -1199,46 +1495,219 @@ const VIEWS = {
         </div>
         <div class="row" style="justify-content:flex-start;gap:12px;margin:16px 0 0">
           <button class="btn pri">Submit Cancel Call</button>
-          <button type="button" class="btn sm" data-act="tab" data-id="mycalls">View My Cancel Calls →</button>
+          <button type="button" class="btn sm" data-act="tab" data-id="mycalls">View My Calls →</button>
         </div>
       </form>`;
+    const r = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
+    if (r && $('#stats')) await updateOverviewStats($('#stats'), r.counts, { role: 'esa', clickableRejected: true });
   },
   async mycalls() {
     const df = F._dayFilter || '';
     const sf = F.status || '';
 
     const dayBtns = [
+      ['', 'All Time'],
       ['today', 'Today'],
       ['yesterday', 'Yesterday'],
       ['thismonth', 'This Month'],
     ].map(([k, label]) =>
-      `<button type="button" class="btn sm${df === k ? ' on' : ''}" data-act="esa_day" data-id="${k}">${label}</button>`
+      `<button type="button" class="seg-btn${df === k ? ' on' : ''}" data-act="esa_day" data-id="${k}">${label}</button>`
     ).join('');
 
     const statusBtns = ['', 'Pending', 'Approved', 'Rejected'].map(s =>
-      `<button type="button" class="btn sm${sf === s ? ' on' : ''}" data-act="esa_status" data-id="${s}">${s || 'All'}</button>`
+      `<button type="button" class="seg-btn${sf === s ? ' on' : ''}" data-act="esa_status" data-id="${s}">${s || 'All'}</button>`
     ).join('');
 
     $('#main').innerHTML = `
-      <div id="stats" class="grid"></div>
       <div class="nu card">
         <div class="row">
           <h2>My Cancel Calls</h2>
           <div class="acts mycalls-tools">
             <input id="search" value="${esc(F.q || '')}" placeholder="Search calls…" aria-label="Search">
-            <button type="button" class="btn sm" data-act="esa_export">${ico('download', 14)} Export</button>
+            <button type="button" class="btn sm" data-act="tab" data-id="esa_export">${ico('download', 14)} Export</button>
           </div>
         </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
-          <span style="font-size:0.82rem;color:var(--mu);align-self:center">Status:</span>
-          ${statusBtns}
-          <span style="font-size:0.82rem;color:var(--mu);align-self:center;margin-left:8px">Period:</span>
-          ${dayBtns}
-          ${df ? `<button type="button" class="btn sm" data-act="esa_day" data-id="">✕ Clear</button>` : ''}
+        <div class="seg-bar">
+          <div class="seg-group"><span class="seg-lbl">Status</span>${statusBtns}</div>
+          <div class="seg-group"><span class="seg-lbl">Period</span>${dayBtns}</div>
         </div>
         <div id="list"></div>
       </div>`;
     await load();
+  },
+  async esa_analytics() {
+    if (me.role !== 'esa') return;
+    const [rep, callsRes] = await Promise.all([
+      call('api_report', {}) || { trend: [] },
+      call('api_calls', { f: {}, p_limit: 500, p_offset: 0 }) || { counts: { all: 0, Pending: 0, Approved: 0, Rejected: 0 }, rows: [] }
+    ]);
+    const c = callsRes?.counts || { all: 0, Pending: 0, Approved: 0, Rejected: 0 };
+    const total = Number(c.all || 0);
+    const resolved = Number(c.Approved || 0) + Number(c.Rejected || 0);
+    const appRate = resolved ? Math.round((c.Approved / resolved) * 100) : 0;
+    const rejRate = resolved ? Math.round((c.Rejected / resolved) * 100) : 0;
+    const pendRate = total ? Math.round((c.Pending / total) * 100) : 0;
+    const appPctTotal = total ? Math.round((c.Approved / total) * 100) : 0;
+    const rejPctTotal = total ? Math.round((c.Rejected / total) * 100) : 0;
+
+    const trend = rep?.trend?.length ? rep.trend : compute7DayTrendFromRows(callsRes?.rows || []);
+    const max = Math.max(1, ...trend.map(x => Number(x.n || 0)));
+    const allRows = callsRes?.rows || [];
+    const rejectedRows = allRows.filter(x => x.status === 'Rejected').slice(0, 8);
+
+    $('#main').innerHTML = `
+      <div class="nu card">
+        <div class="row">
+          <h2>Analytics &amp; Call Performance</h2>
+          <span class="chip">${esc(me.company)} · ${esc(me.lcode)}</span>
+        </div>
+        <div class="grid" style="margin-bottom:18px">
+          ${statCards(c, false)}
+          ${statCard('Rate', 'Approval Rate', `${appRate}%`, false)}
+        </div>
+
+        <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Last 14 Days Submission Trend</h3>
+        <div class="chart" style="margin-bottom:20px">${trend.map(x => `<div title="${fd(x.d)}: ${x.n}">${x.n || ''}<i style="height:${(x.n / max) * 70}%"></i><small>${x.d.slice(8)}/${x.d.slice(5, 7)}</small></div>`).join('')}</div>
+
+        <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Status Breakdown</h3>
+        <div class="perm-group" style="margin-bottom:18px">
+          <div class="perm-row"><div class="perm-info"><b>Approved Calls</b><div class="perm-desc">${c.Approved} of ${total} total requests (${appRate}% of resolved)</div></div><span class="pill ok">${appPctTotal}%</span></div>
+          <div class="perm-row"><div class="perm-info"><b>Pending Review</b><div class="perm-desc">${c.Pending} waiting on SDE decision</div></div><span class="pill pending-req">${pendRate}%</span></div>
+          <div class="perm-row"><div class="perm-info"><b>Rejected Calls</b><div class="perm-desc">${c.Rejected} rejected (${rejRate}% of resolved)</div></div><span class="pill er">${rejPctTotal}%</span></div>
+        </div>
+
+        <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Recent Rejections to Review</h3>
+        ${rejectedRows.length
+        ? table(['Ticket', 'Customer', 'Created Date', 'Rejection Remark'], rejectedRows.map(x => `<tr><td><b>${esc(x.ticket_no)}</b></td><td>${esc(x.customer_name || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.response_remark || '—')}</td></tr>`).join(''))
+        : empty('No rejected calls recorded.')}
+      </div>`;
+  },
+  async esa_export() {
+    if (me.role !== 'esa') return;
+    let expPage = 0, expSize = 25, expTotal = 0, expRows = [];
+
+    $('#main').innerHTML = `
+      <div class="nu card exp-preview-card">
+        <div class="row">
+          <div>
+            <h2>Export Cancel Calls</h2>
+            <p class="mu small" style="margin:4px 0 0">Filter your cancel calls below. Matching records are previewed live before downloading.</p>
+          </div>
+          <div class="acts">
+            <span class="chip">Matching: <b id="ex_count">…</b></span>
+            <button type="button" class="btn sm pri" id="ex_do_xlsx">${ico('spreadsheet', 14)} Export Excel (.xlsx)</button>
+            <button type="button" class="btn sm" id="ex_do_csv">${ico('file', 14)} Export CSV</button>
+          </div>
+        </div>
+        <div class="frm" style="margin:14px 0 12px">
+          <div><label class="l" for="ex_from">From Date</label><input type="date" id="ex_from"></div>
+          <div><label class="l" for="ex_to">To Date</label><input type="date" id="ex_to"></div>
+          <div><label class="l" for="ex_status">Status</label><select id="ex_status">
+            <option value="">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+          </select></div>
+          <div><label class="l" for="ex_tk">Ticket Number</label><input id="ex_tk" placeholder="Filter by Ticket #"></div>
+          <div><label class="l" for="ex_cn">Customer Name</label><input id="ex_cn" placeholder="Filter by Customer"></div>
+          <div><label class="l" for="ex_q">Search Remarks / Any</label><input id="ex_q" placeholder="Search keywords…"></div>
+        </div>
+        <div class="acts" style="margin-bottom:14px">
+          <button type="button" class="btn sm" id="ex_clear_btn">✕ Clear Filters</button>
+        </div>
+        <div id="ex_preview_list"></div>
+      </div>`;
+
+    const getExFilter = () => {
+      const f = {};
+      if ($('#ex_from')?.value) f.from = $('#ex_from').value;
+      if ($('#ex_to')?.value) f.to = $('#ex_to').value;
+      if ($('#ex_status')?.value) f.status = $('#ex_status').value;
+      if ($('#ex_tk')?.value.trim()) f.ticket = $('#ex_tk').value.trim();
+      if ($('#ex_cn')?.value.trim()) f.customer = $('#ex_cn').value.trim();
+      if ($('#ex_q')?.value.trim()) f.q = $('#ex_q').value.trim();
+      return f;
+    };
+
+    const loadExPage = async () => {
+      const v = view;
+      const r = await call('api_calls', { f: getExFilter(), p_limit: expSize, p_offset: expPage * expSize });
+      if (!r || v !== view || !$('#ex_preview_list')) return;
+      expTotal = r.total || 0;
+      expRows = r.rows || [];
+      if ($('#ex_count')) $('#ex_count').textContent = expTotal;
+      if (!expRows.length) {
+        $('#ex_preview_list').innerHTML = empty('No cancel calls match the selected filters.');
+        return;
+      }
+      const nPages = Math.max(1, Math.ceil(expTotal / expSize));
+      const tbl = table(
+        ['S.No', 'Ticket Number', 'Customer Name', 'Created Date', 'Remarks', 'Status', 'SDE Response'],
+        expRows.map((x, i) => `<tr>
+          <td class="col-nowrap">${expPage * expSize + i + 1}</td>
+          <td class="col-ticket">${esc(x.ticket_no)}</td>
+          <td class="col-nowrap">${esc(x.customer_name || '—')}</td>
+          <td class="col-nowrap">${fd(x.created_date)}</td>
+          <td class="col-remarks">${esc(x.remarks)}</td>
+          <td class="col-nowrap">${badge(x)}</td>
+          <td class="col-nowrap">${esc(x.response_remark || '—')}</td>
+        </tr>`).join('')
+      );
+      const pg = `<div class="row" style="margin:14px 0 0">
+        <button type="button" class="btn sm" id="ex_prev" ${expPage ? '' : 'disabled'}>Previous</button>
+        <span class="mu">Page ${expPage + 1} of ${nPages} · ${expTotal} records</span>
+        <button type="button" class="btn sm" id="ex_next" ${expPage + 1 < nPages ? '' : 'disabled'}>Next</button>
+      </div>`;
+      $('#ex_preview_list').innerHTML = tbl + pg;
+      if ($('#ex_prev')) $('#ex_prev').onclick = () => { if (expPage > 0) { expPage--; loadExPage(); } };
+      if ($('#ex_next')) $('#ex_next').onclick = () => { if (expPage + 1 < nPages) { expPage++; loadExPage(); } };
+    };
+
+    const onFilter = debounce(() => { expPage = 0; loadExPage(); }, 250);
+    ['ex_from', 'ex_to', 'ex_status'].forEach(id => { if ($('#' + id)) $('#' + id).onchange = () => { expPage = 0; loadExPage(); }; });
+    ['ex_tk', 'ex_cn', 'ex_q'].forEach(id => { if ($('#' + id)) $('#' + id).oninput = onFilter; });
+    if ($('#ex_clear_btn')) $('#ex_clear_btn').onclick = () => {
+      ['ex_from', 'ex_to', 'ex_status', 'ex_tk', 'ex_cn', 'ex_q'].forEach(id => { if ($('#' + id)) $('#' + id).value = ''; });
+      expPage = 0;
+      loadExPage();
+    };
+
+    const runDownload = async type => {
+      if (!expTotal) return toast('No records match the selected export filters', true);
+      toast('Preparing export…');
+      let all = [];
+      const f = getExFilter();
+      for (let offset = 0; ; offset += 1000) {
+        const r = await call('api_calls', { f, p_limit: 1000, p_offset: offset });
+        if (!r) return;
+        all = all.concat(r.rows || []);
+        if ((r.rows || []).length < 1000) break;
+      }
+      if (!all.length) return toast('No records to export', true);
+      const out = all.map(formatExportRow);
+      const name = 'cancel_calls_' + (me.lcode || 'export') + '_' + new Date().toISOString().slice(0, 10);
+      if (type === 'xlsx') {
+        if (!await ensureXLSX()) return toast('Could not load Excel library. Try CSV.', true);
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(out);
+        XLSX.utils.book_append_sheet(wb, ws, 'Cancel Calls');
+        XLSX.writeFile(wb, name + '.xlsx');
+      } else {
+        const keys = Object.keys(out[0]);
+        const cell = v => '"' + String(v ?? '').replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""') + '"';
+        const csv = [keys.map(cell).join(','), ...out.map(r => keys.map(k => cell(r[k])).join(','))].join('\r\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+        a.download = name + '.csv';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+      toast(`Export complete: ${all.length} records downloaded`);
+    };
+    if ($('#ex_do_xlsx')) $('#ex_do_xlsx').onclick = () => runDownload('xlsx');
+    if ($('#ex_do_csv')) $('#ex_do_csv').onclick = () => runDownload('csv');
+
+    loadExPage();
   },
   async profile() {
     const f = (id, label, value, attrs = '') => `<div><label class="l" for="${id}">${label}</label><input id="${id}" value="${esc(value)}" ${attrs}></div>`;
@@ -1289,10 +1758,11 @@ const VIEWS = {
 
     if (!groups.size) {
       $('#main').innerHTML = `
-        <div class="grid" style="margin-bottom:16px">
-          ${statCards({ all: r.counts?.all || 0, Pending: 0, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, false)}
+        <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
+          ${renderOverviewSkeleton()}
         </div>
         <div class="nu card"><h2>Cancel Calls</h2><p class="mu">${ico('check_circle', 16)} No pending calls at the moment. All calls have been processed.</p></div>`;
+      updateOverviewStats($('#sde_stats'), { all: r.counts?.all || 0, Pending: 0, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: [] });
       return;
     }
 
@@ -1317,14 +1787,15 @@ const VIEWS = {
       </div>`).join('');
 
     $('#main').innerHTML = `
-      <div class="grid" style="margin-bottom:16px">
-        ${statCards({ all: r.counts?.all || 0, Pending: totalPending, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, false)}
+      <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
+        ${renderOverviewSkeleton()}
       </div>
       <div class="nu card" style="margin-bottom:16px">
         <div class="row"><h2>Cancel Calls</h2><span class="chip">${groups.size} Compan${groups.size === 1 ? 'y' : 'ies'} · ${totalPending} Pending</span></div>
         <p class="mu small" style="margin-top:-4px;margin-bottom:16px">Companies with pending calls assigned to you. Click a company to view and process its calls.</p>
         ${cards}
       </div>`;
+    updateOverviewStats($('#sde_stats'), { all: r.counts?.all || 0, Pending: totalPending, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: r.rows || [] });
   },
 
   /* ── SDE: drilldown – one company's pending calls ──────────────────────── */
@@ -1377,7 +1848,7 @@ const VIEWS = {
     const canReport = me.role !== 'bm' || hasPerm('reports.view');
     const canExport = me.role !== 'bm' || hasPerm('calls.export');
     $('#main').innerHTML = filterCard()
-      + (canReport ? `<div id="stats" class="grid"></div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
+      + (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
       + `<div class="nu card"><div class="row"><h2>Cancel Call Records</h2><div>${btn('export', canExport ? 'Export CSV' : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? 'Export Excel' : `${ico('lock', 13)} Export Excel`, 'xlsx')}</div></div><div id="list"></div></div>`;
     await Promise.all(canReport ? [load(), drawTrend()] : [load()]);
   },
@@ -1425,6 +1896,136 @@ const VIEWS = {
       if ($('#adm_map_q')) $('#adm_map_q').oninput = e => { adminMapQ = e.target.value.trim(); VIEWS.dir(); };
     } else if (dirTab === 'bulk_import' && me.role === 'admin') {
       bindDirBulkImportEvents();
+    }
+  },
+  async ranking() {
+    if (me.role === 'esa') return;
+    if (me.role === 'bm' && !hasPerm('reports.view')) {
+      $('#main').innerHTML = permissionDeniedCard('reports.view');
+      return;
+    }
+
+    const today = istDate();
+    let from = '', to = today, dateLabel = 'This Month';
+    if (rankPeriod === 'today') {
+      from = today;
+      dateLabel = `Today (${fd(today)})`;
+    } else if (rankPeriod === '7d') {
+      from = addDaysIso(today, -6);
+      dateLabel = `Last 7 Days (${fd(from)} – ${fd(today)})`;
+    } else if (rankPeriod === '30d') {
+      from = addDaysIso(today, -29);
+      dateLabel = `Last 30 Days (${fd(from)} – ${fd(today)})`;
+    } else if (rankPeriod === 'thismonth') {
+      from = today.slice(0, 8) + '01';
+      dateLabel = `This Month (${fd(from)} – ${fd(today)})`;
+    } else {
+      from = rankFrom || today.slice(0, 8) + '01';
+      to = rankTo || today;
+      dateLabel = `Custom (${fd(from)} – ${fd(to)})`;
+    }
+
+    const rep = await call('api_report', { f: { from, to } }) || { groups: [] };
+    const map = new Map();
+    (rep.groups || []).forEach(g => {
+      const name = String(g.company || '—').trim();
+      const key = String(g.company_id || name.toLowerCase());
+      if (!map.has(key)) map.set(key, { name, total: 0, Pending: 0, Approved: 0, Rejected: 0 });
+      const m = map.get(key);
+      m.total += Number(g.total || 0);
+      m.Pending += Number(g.Pending || 0);
+      m.Approved += Number(g.Approved || 0);
+      m.Rejected += Number(g.Rejected || 0);
+    });
+
+    const ranked = [...map.values()]
+      .filter(x => x.total > 0)
+      .sort((a, b) => b.total - a.total || b.Approved - a.Approved || a.name.localeCompare(b.name));
+
+    const grandTotal = ranked.reduce((s, x) => s + x.total, 0);
+    const maxCalls = ranked[0]?.total || 1;
+    ranked.forEach((x, idx) => {
+      x.rank = idx + 1;
+      x.pct = grandTotal ? ((x.total / grandTotal) * 100).toFixed(1) : '0.0';
+    });
+
+    const periodBtns = [
+      ['today', 'Today'],
+      ['7d', 'Last 7 Days'],
+      ['30d', 'Last 30 Days'],
+      ['thismonth', 'This Month'],
+      ['custom', 'Custom']
+    ].map(([k, lbl]) => `<button type="button" class="seg-btn${rankPeriod === k ? ' on' : ''}" data-rank-period="${k}">${lbl}</button>`).join('');
+
+    const top3Html = ranked.slice(0, 3).map(x => `
+      <div class="rank-podium r${x.rank}">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <span class="rank-num r${x.rank}">${x.rank}</span>
+          <div style="min-width:0">
+            <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</div>
+            <div class="mu small">${x.Approved} Approved · ${x.Pending} Pending · ${x.Rejected} Rejected</div>
+          </div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div style="font-weight:800;font-size:1.15rem">${x.total}</div>
+          <div class="mu small">${x.pct}%</div>
+        </div>
+      </div>`).join('');
+
+    const barColor = rank => rank === 1 ? '#f59e0b' : rank === 2 ? '#3b82f6' : rank === 3 ? '#f97316' : '#64748b';
+    const rowsHtml = ranked.map(x => {
+      const barW = Math.max(8, Math.round((x.total / maxCalls) * 100));
+      const badgeCls = x.rank <= 3 ? `r${x.rank}` : '';
+      return `<tr>
+        <td><span class="rank-num ${badgeCls}">${x.rank}</span></td>
+        <td><b>${esc(x.name)}</b></td>
+        <td><b>${x.total}</b></td>
+        <td>${x.Approved}</td>
+        <td><b>${x.pct}%</b></td>
+        <td>
+          <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
+        </td>
+      </tr>`;
+    }).join('');
+
+    $('#main').innerHTML = `
+      <div class="nu card">
+        <div class="row">
+          <div>
+            <h2>${ico('trophy', 18)} Company-wise Cancellation Ranking</h2>
+            <p class="mu small" style="margin:4px 0 0">${esc(dateLabel)} · <b>${grandTotal}</b> total cancellation requests across <b>${ranked.length}</b> companies</p>
+          </div>
+          <button type="button" class="btn pri" id="btn_open_share_rank" ${ranked.length ? '' : 'disabled'}>${ico('megaphone', 14)} Share Report</button>
+        </div>
+
+        <div class="seg-bar" style="margin-top:14px">
+          <div class="seg-group"><span class="seg-lbl">Period</span>${periodBtns}</div>
+          ${rankPeriod === 'custom' ? `
+            <div class="acts">
+              <input type="date" id="rk_from" value="${esc(from)}" style="max-width:155px">
+              <input type="date" id="rk_to" value="${esc(to)}" style="max-width:155px">
+              <button type="button" class="btn sm pri" id="rk_apply">Apply</button>
+            </div>` : ''}
+        </div>
+
+        ${ranked.length ? `<div class="rank-top3">${top3Html}</div>` : ''}
+        ${ranked.length
+        ? table(['Rank', 'Company / Service Centre', 'Submitted Cancel Calls', 'Approved Cancellations', '% of Total', 'Trend'], rowsHtml)
+        : empty('No cancellation calls found for the selected period.')}
+      </div>`;
+
+    document.querySelectorAll('[data-rank-period]').forEach(b => {
+      b.onclick = () => { rankPeriod = b.dataset.rankPeriod; VIEWS.ranking(); };
+    });
+    if ($('#rk_apply')) {
+      $('#rk_apply').onclick = () => {
+        rankFrom = $('#rk_from')?.value || '';
+        rankTo = $('#rk_to')?.value || '';
+        VIEWS.ranking();
+      };
+    }
+    if ($('#btn_open_share_rank')) {
+      $('#btn_open_share_rank').onclick = () => openRankingShareModal(ranked, dateLabel, grandTotal);
     }
   },
   async sde_analytics() {
@@ -1538,13 +2139,13 @@ const VIEWS = {
           <span class="mu small" style="align-self:center">Matching Records: <b id="sde_exp_count">Loading…</b></span>
         </div>
       </div>
-      <div class="nu card" id="sde_exp_preview_card">
-        <div class="row" style="margin-bottom:10px">
-          <h3 style="margin:0;font-size:1rem">Preview</h3>
-          <span class="mu small" id="sde_exp_pager_label"></span>
+      <div class="nu card exp-preview-card" id="sde_exp_preview_card">
+        <div class="row exp-preview-head">
+          <h3 style="margin:0;font-size:0.98rem">Preview</h3>
+          <span class="chip" id="sde_exp_pager_label"></span>
         </div>
-        <div id="sde_exp_preview" style="overflow-x:auto"></div>
-        <div class="row" style="margin-top:12px;gap:8px" id="sde_exp_pager"></div>
+        <div id="sde_exp_preview"></div>
+        <div class="exp-pager" id="sde_exp_pager"></div>
       </div>`;
 
     const getSxFilter = () => ({
@@ -1567,15 +2168,15 @@ const VIEWS = {
       const heads = ['S.No', 'Ticket Number', 'Company Name', 'Customer Name', 'Created Date', 'Submitted Date', 'Remarks', 'Status', 'SDE Response'];
       const offset = sdeExpPage * sdeExpSize;
       const bodyHtml = sdeExpRows.map((x, i) => `<tr>
-        <td>${offset + i + 1}</td>
-        <td>${esc(x.ticket_no)}</td>
-        <td>${esc(x.company)}${x.account_deleted ? ' <em class="mu">(Deleted)</em>' : ''}</td>
-        <td>${esc(x.customer_name || '—')}</td>
-        <td>${fd(x.created_date)}</td>
-        <td>${ft(x.submitted_at)}</td>
-        <td style="max-width:220px;white-space:normal">${esc(x.remarks)}</td>
-        <td>${badge(x)}</td>
-        <td>${esc(x.response_remark || '—')}</td>
+        <td class="col-nowrap">${offset + i + 1}</td>
+        <td class="col-ticket">${esc(x.ticket_no)}</td>
+        <td class="col-nowrap">${esc(x.company)}${x.account_deleted ? ' <em class="mu">(Deleted)</em>' : ''}</td>
+        <td class="col-nowrap">${esc(x.customer_name || '—')}</td>
+        <td class="col-nowrap">${fd(x.created_date)}</td>
+        <td class="col-nowrap">${ft(x.submitted_at)}</td>
+        <td class="col-remarks">${esc(x.remarks)}</td>
+        <td class="col-nowrap">${badge(x)}</td>
+        <td class="col-nowrap">${esc(x.response_remark || '—')}</td>
       </tr>`).join('');
       preview.innerHTML = table(heads, bodyHtml);
       const totalPages = Math.max(1, Math.ceil(sdeExpTotal / sdeExpSize));
@@ -1807,17 +2408,17 @@ const VIEWS = {
       if (me.role === 'bm' && !hasPerm('users.view')) {
         contentHtml = permissionDeniedCard('users.view');
       } else {
-      const q = adminStaffQ.toLowerCase();
-      const filteredStaff = (O.staff || []).filter(s => {
-        if (adminStaffRole && s.role !== adminStaffRole) return false;
-        if (adminStaffStatus === 'active' && !s.active) return false;
-        if (adminStaffStatus === 'inactive' && s.active) return false;
-        if (q && !((s.name || '').toLowerCase().includes(q) || s.user_id.toLowerCase().includes(q))) return false;
-        return true;
-      });
-      const canSeeSecret = me.role === 'admin' || hasPerm('settings.secret_key');
+        const q = adminStaffQ.toLowerCase();
+        const filteredStaff = (O.staff || []).filter(s => {
+          if (adminStaffRole && s.role !== adminStaffRole) return false;
+          if (adminStaffStatus === 'active' && !s.active) return false;
+          if (adminStaffStatus === 'inactive' && s.active) return false;
+          if (q && !((s.name || '').toLowerCase().includes(q) || s.user_id.toLowerCase().includes(q))) return false;
+          return true;
+        });
+        const canSeeSecret = me.role === 'admin' || hasPerm('settings.secret_key');
 
-      contentHtml = `
+        contentHtml = `
         <div class="nu card">
           <div class="row">
             <h2>Staff Accounts (SDE, BM, Super Admin)</h2>
@@ -1861,17 +2462,17 @@ const VIEWS = {
               </thead>
               <tbody>
                 ${filteredStaff.length ? filteredStaff.map(s => {
-        const statusBadge = s.active ? '<span class="bd Approved">Active</span>' : '<span class="bd Rejected">Inactive</span>';
-        const roleBadge = `<span class="chip">${RN[s.role] || s.role}</span>`;
-        const assigned = s.role === 'sde' ? `${s.companies_count || 0} companies` : '<span class="mu">—</span>';
-        const actions = `
+          const statusBadge = s.active ? '<span class="bd Approved">Active</span>' : '<span class="bd Rejected">Inactive</span>';
+          const roleBadge = `<span class="chip">${RN[s.role] || s.role}</span>`;
+          const assigned = s.role === 'sde' ? `${s.companies_count || 0} companies` : '<span class="mu">—</span>';
+          const actions = `
                     <div class="acts">
                       <button class="btn sm ${s.active ? 'ok' : 'no'}" data-act="staff_active" data-id="${s.id}" ${s.id === me.id ? 'disabled title="Cannot disable yourself"' : ''}>${s.active ? 'Active' : 'Inactive'}</button>
                       ${btn('open_edit_staff', 'Edit', s.id)}
                       ${btn('staff_reset', 'Reset Password', s.id)}
                       ${s.id !== me.id ? btn('staff_delete', 'Delete', s.id, 'no') : ''}
                     </div>`;
-        return `<tr>
+          return `<tr>
                     <td><b>${esc(s.name || '—')}</b></td>
                     <td>${esc(s.user_id)}</td>
                     <td>${roleBadge}</td>
@@ -1879,7 +2480,7 @@ const VIEWS = {
                     <td>${statusBadge}</td>
                     <td>${actions}</td>
                   </tr>`;
-      }).join('') : `<tr><td colspan="6" class="mu" style="text-align:center;padding:24px">No staff accounts match your filters.</td></tr>`}
+        }).join('') : `<tr><td colspan="6" class="mu" style="text-align:center;padding:24px">No staff accounts match your filters.</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -1889,7 +2490,7 @@ const VIEWS = {
       if (me.role === 'bm' && !hasPerm('settings.broadcast')) {
         contentHtml = permissionDeniedCard('settings.broadcast');
       } else {
-      contentHtml = `
+        contentHtml = `
         <div class="nu card" style="max-width:700px">
           <h2>Send Announcement Broadcast</h2>
           <p class="mu small">Broadcast an instant alert to users. Notifications appear immediately in the notification bell and on devices with desktop alerts enabled.</p>
@@ -1984,6 +2585,251 @@ const VIEWS = {
     }
   }
 };
+
+function renderRankingCanvasPng(list, dateLabel, grandTotal) {
+  const scale = 2;
+  const W = 860;
+  const rowH = 46;
+  const headerH = 88;
+  const tblHeadH = 40;
+  const footerH = 128;
+  const H = headerH + tblHeadH + list.length * rowH + footerH;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  const roundRect = (x, y, w, h, r, fill, stroke) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+  };
+
+  // Outer card
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, W, H);
+  roundRect(16, 14, W - 32, H - 28, 16, '#ffffff', '#e2e8f0');
+
+  // Title
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 19px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Company-wise Cancellation Ranking', 36, 46);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`${dateLabel}  ·  Total Requests: ${grandTotal}`, 36, 68);
+
+  // Table header
+  const ty = headerH;
+  roundRect(32, ty, W - 64, tblHeadH, 10, '#f8fafc', '#e2e8f0');
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Rank', 50, ty + 24);
+  ctx.fillText('Company / Service Centre', 110, ty + 24);
+  ctx.fillText('Submitted', 415, ty + 24);
+  ctx.fillText('Approved', 510, ty + 24);
+  ctx.fillText('% of Total', 605, ty + 24);
+  ctx.fillText('Trend', 705, ty + 24);
+
+  const maxCalls = list[0]?.total || 1;
+  list.forEach((x, idx) => {
+    const ry = ty + tblHeadH + idx * rowH;
+    if (idx < list.length - 1) {
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.moveTo(36, ry + rowH);
+      ctx.lineTo(W - 36, ry + rowH);
+      ctx.stroke();
+    }
+
+    // Rank medal circle
+    const medalFill = x.rank === 1 ? '#fde047' : x.rank === 2 ? '#e2e8f0' : x.rank === 3 ? '#fdba74' : '#f1f5f9';
+    const medalTxt = x.rank === 1 ? '#854d0e' : x.rank === 2 ? '#334155' : x.rank === 3 ? '#9a3412' : '#475569';
+    ctx.beginPath();
+    ctx.arc(62, ry + 23, 13, 0, Math.PI * 2);
+    ctx.fillStyle = medalFill;
+    ctx.fill();
+    ctx.fillStyle = medalTxt;
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(x.rank), 62, ry + 27);
+    ctx.textAlign = 'left';
+
+    // Company Name
+    ctx.fillStyle = '#0f172a';
+    ctx.font = x.rank === 1 ? 'bold 13.5px system-ui, -apple-system, sans-serif' : '600 13.5px system-ui, -apple-system, sans-serif';
+    const cname = x.name.length > 34 ? x.name.slice(0, 33) + '…' : x.name;
+    ctx.fillText(cname, 110, ry + 27);
+
+    // Numbers
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(x.total), 435, ry + 27);
+    ctx.font = '13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(x.Approved), 530, ry + 27);
+    ctx.fillText(x.pct + '%', 612, ry + 27);
+
+    // Trend pill bar
+    const bx = 705, by = ry + 18, bw = 105, bh = 10;
+    roundRect(bx, by, bw, bh, 5, '#eef2f6', null);
+    const fillW = Math.max(10, Math.round((x.total / maxCalls) * bw));
+    const barCol = x.rank === 1 ? '#f59e0b' : x.rank === 2 ? '#3b82f6' : x.rank === 3 ? '#f97316' : '#64748b';
+    roundRect(bx, by, fillW, bh, 5, barCol, null);
+  });
+
+  // Warning box
+  const wy = ty + tblHeadH + list.length * rowH + 14;
+  roundRect(32, wy, W - 64, 52, 10, '#fef2f2', '#fecaca');
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(54, wy + 26, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('!', 54, wy + 31);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+  ctx.fillText('High cancellation activity can impact your service performance and ranking.', 76, wy + 21);
+  ctx.fillStyle = '#334155';
+  ctx.font = '11.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Please take necessary action to reduce avoidable cancellations and improve service quality.', 76, wy + 39);
+
+  // Yellow bottom pill
+  const py = wy + 64;
+  roundRect(170, py, W - 340, 28, 14, '#fef08a', '#fde047');
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Reduce Avoidable Cancellations. Protect Your Service Rank!', W / 2, py + 18);
+  ctx.textAlign = 'left';
+
+  return canvas.toDataURL('image/png');
+}
+
+function openRankingShareModal(ranked, dateLabel, grandTotal) {
+  let limit = '5';
+  const getSlice = () => (limit === 'all' ? ranked : ranked.slice(0, Number(limit)));
+  const buildText = list => [
+    '*Company-wise Cancellation Ranking*',
+    `Period: ${dateLabel} | Total Requests: ${grandTotal}`,
+    '',
+    ...list.map(x => `#${x.rank}. ${x.name} — ${x.total} Submitted (${x.Approved} Approved, ${x.pct}%)`),
+    '',
+    'Reduce Avoidable Cancellations. Protect Your Service Rank!',
+    'High cancellation activity can impact your service performance and ranking. Please take necessary action to reduce avoidable cancellations and improve service quality.'
+  ].join('\n');
+
+  const renderShare = () => {
+    const list = getSlice();
+    const reportText = buildText(list);
+    const maxCalls = list[0]?.total || 1;
+    const barColor = rank => rank === 1 ? '#f59e0b' : rank === 2 ? '#3b82f6' : rank === 3 ? '#f97316' : '#64748b';
+
+    const scopeBtns = [
+      ['3', 'Top 3'],
+      ['5', 'Top 5'],
+      ['10', 'Top 10'],
+      ['all', 'All']
+    ].map(([k, lbl]) => `<button type="button" class="seg-btn${limit === k ? ' on' : ''}" data-rk-scope="${k}">${lbl}</button>`).join('');
+
+    const previewRows = list.map(x => {
+      const barW = Math.max(8, Math.round((x.total / maxCalls) * 100));
+      const badgeCls = x.rank <= 3 ? `r${x.rank}` : '';
+      return `<tr>
+        <td><span class="rank-num ${badgeCls}">${x.rank}</span></td>
+        <td><b>${esc(x.name)}</b></td>
+        <td><b>${x.total}</b></td>
+        <td>${x.Approved}</td>
+        <td><b>${x.pct}%</b></td>
+        <td><div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div></td>
+      </tr>`;
+    }).join('');
+
+    modal(`
+      <div class="row" style="margin-bottom:10px">
+        <div>
+          <h2>Share Cancellation Ranking Report</h2>
+          <p class="mu small" style="margin:2px 0 0">${esc(dateLabel)}</p>
+        </div>
+        <button type="button" class="modal-x" data-act="close" aria-label="Close">×</button>
+      </div>
+      <div class="seg-bar"><div class="seg-group"><span class="seg-lbl">Show</span>${scopeBtns}</div></div>
+      ${table(['Rank', 'Company / Service Centre', 'Submitted Cancel Calls', 'Approved Cancellations', '% of Total', 'Trend'], previewRows)}
+      <div class="nu card" style="padding:10px 14px;margin:12px 0 8px;background:#fef2f2;border:1px solid #fecaca">
+        <b style="color:#b91c1c">High cancellation activity</b> can impact your service performance and ranking. Please take necessary action to reduce avoidable cancellations and improve service quality.
+      </div>
+      <div style="text-align:center;margin-bottom:12px">
+        <span class="pill" style="background:#fef08a;color:#1e293b;border:1px solid #fde047;font-weight:700">Reduce Avoidable Cancellations. Protect Your Service Rank!</span>
+      </div>
+      <div class="acts" style="margin-top:12px;justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn sm pri" id="rk_btn_png">${ico('download', 14)} Download PNG</button>
+        <button type="button" class="btn sm" id="rk_btn_xlsx">${ico('spreadsheet', 14)} Download Excel</button>
+        <button type="button" class="btn sm ok" id="rk_btn_wa">WhatsApp Share</button>
+        <button type="button" class="btn sm" id="rk_btn_tg">Telegram Share</button>
+        <button type="button" class="btn sm" id="rk_btn_copy">Copy Text</button>
+      </div>
+    `, 'lg');
+
+    document.querySelectorAll('[data-rk-scope]').forEach(b => {
+      b.onclick = () => { limit = b.dataset.rkScope; renderShare(); };
+    });
+
+    if ($('#rk_btn_png')) {
+      $('#rk_btn_png').onclick = () => {
+        const dataUrl = renderRankingCanvasPng(list, dateLabel, grandTotal);
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `cancellation_ranking_${new Date().toISOString().slice(0, 10)}.png`;
+        a.click();
+        toast('PNG report downloaded — ready to share on WhatsApp or Telegram');
+      };
+    }
+    if ($('#rk_btn_wa')) {
+      $('#rk_btn_wa').onclick = () => {
+        window.open('https://wa.me/?text=' + encodeURIComponent(reportText), '_blank', 'noopener');
+      };
+    }
+    if ($('#rk_btn_tg')) {
+      $('#rk_btn_tg').onclick = () => {
+        window.open('https://t.me/share/url?url=&text=' + encodeURIComponent(reportText), '_blank', 'noopener');
+      };
+    }
+    if ($('#rk_btn_copy')) {
+      $('#rk_btn_copy').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(reportText);
+          toast('Report copied to clipboard');
+        } catch {
+          toast('Could not copy automatically', true);
+        }
+      };
+    }
+    if ($('#rk_btn_xlsx')) {
+      $('#rk_btn_xlsx').onclick = async () => {
+        if (!await ensureXLSX()) return toast('Could not load Excel library', true);
+        const out = list.map(x => ({
+          Rank: x.rank,
+          'Company / Service Centre': x.name,
+          'Submitted Cancel Calls': x.total,
+          'Approved Cancellations': x.Approved,
+          '% of Total': x.pct + '%',
+          Period: dateLabel
+        }));
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(out);
+        XLSX.utils.book_append_sheet(wb, ws, 'Cancellation Ranking');
+        XLSX.writeFile(wb, `cancellation_ranking_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        toast('Excel report downloaded');
+      };
+    }
+  };
+  renderShare();
+}
 
 async function loadStorageStats() {
   const s = await admin('storage');
@@ -2151,15 +2997,15 @@ function renderBackupDashboard() {
       <div class="row" style="margin-top:14px;gap:12px;flex-wrap:wrap">
         <div class="mu small">
           ${connected
-            ? `Account: <b>${esc(driveState.email || 'Connected')}</b> · Folder: <b>${esc(folder?.name || 'Cancel_Call_Management_Backups')}</b>`
-            : 'No Google Drive account connected yet.'}
+      ? `Account: <b>${esc(driveState.email || 'Connected')}</b> · Folder: <b>${esc(folder?.name || 'Cancel_Call_Management_Backups')}</b>`
+      : 'No Google Drive account connected yet.'}
         </div>
         <div class="acts" style="margin-left:auto">
           ${connected
-            ? `${folder?.webViewLink ? `<a class="btn sm" href="${esc(folder.webViewLink)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}
+      ? `${folder?.webViewLink ? `<a class="btn sm" href="${esc(folder.webViewLink)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}
                <button type="button" class="btn sm" data-act="bk_drive_test">${ico('refresh', 14)} Test Connection</button>
                <button type="button" class="btn sm no" data-act="bk_drive_disconnect">Disconnect</button>`
-            : `<button type="button" class="btn sm pri" data-act="bk_drive_connect">${ico('link', 14)} Connect Google Drive</button>`}
+      : `<button type="button" class="btn sm pri" data-act="bk_drive_connect">${ico('link', 14)} Connect Google Drive</button>`}
         </div>
       </div>
     </div>
@@ -2243,8 +3089,8 @@ function renderBackupDashboard() {
         ${connected ? `<button type="button" class="btn sm" data-act="bk_history_refresh">${ico('refresh', 14)} Refresh</button>` : ''}
       </div>
       ${historyRows
-        ? table(['Filename & Path', 'Date', 'Size', 'Status', 'Actions'], historyRows)
-        : empty(connected ? 'No backups found in Google Drive folder yet.' : 'No local backups created in this session.')}
+      ? table(['Filename & Path', 'Date', 'Size', 'Status', 'Actions'], historyRows)
+      : empty(connected ? 'No backups found in Google Drive folder yet.' : 'No local backups created in this session.')}
     </div>
 
     <div class="nu card">
@@ -2343,12 +3189,12 @@ async function inspectAndConfirmRestore({ file_id, zip_b64, label }) {
       <div>Target Project: <code>${esc(res.target_project || CONFIG.SUPABASE_URL)}</code> ${res.same_project ? '<span class="pill ok">Same Project</span>' : '<span class="pill pending-req">Different Project</span>'}</div>
     </div>
     ${table(['Table', 'Backup Rows', 'Current DB Rows'], [
-      ['Companies', bc.companies ?? 0, cc.companies ?? 0],
-      ['L-Codes', bc.lcodes ?? 0, cc.lcodes ?? 0],
-      ['SDE Mappings', bc.sde_companies ?? 0, cc.sde_companies ?? 0],
-      ['Cancel Calls', bc.cancel_calls ?? 0, cc.cancel_calls ?? 0],
-      ['BM Permissions', bc.bm_permissions ?? 0, cc.bm_permissions ?? 0]
-    ].map(([t, b, c]) => `<tr><td><b>${t}</b></td><td>${b}</td><td>${c}</td></tr>`).join(''))}
+    ['Companies', bc.companies ?? 0, cc.companies ?? 0],
+    ['L-Codes', bc.lcodes ?? 0, cc.lcodes ?? 0],
+    ['SDE Mappings', bc.sde_companies ?? 0, cc.sde_companies ?? 0],
+    ['Cancel Calls', bc.cancel_calls ?? 0, cc.cancel_calls ?? 0],
+    ['BM Permissions', bc.bm_permissions ?? 0, cc.bm_permissions ?? 0]
+  ].map(([t, b, c]) => `<tr><td><b>${t}</b></td><td>${b}</td><td>${c}</td></tr>`).join(''))}
     <div class="nu card" style="padding:10px 14px;margin:14px 0;border-left:4px solid var(--er)">
       <b>Warning:</b> Restoring will upsert matching records in the target database. An automatic <b>Safety Backup</b> will be created first before any changes are applied.
     </div>
@@ -2415,19 +3261,19 @@ function renderBmAccess() {
         <span class="mu small">${list.length} ${list.length === 1 ? 'feature' : 'features'}</span>
       </div>
       ${list.map(p => {
-        const currentVal = Object.prototype.hasOwnProperty.call(pendingPermChanges, p.key) ? pendingPermChanges[p.key] : !!p.enabled;
-        const isLocked = !!p.admin_only || p.key === 'system.storage';
-        const hasPending = pendingByKey.has(p.key);
-        const statusPill = isLocked
-          ? `<span class="pill locked">${ico('lock', 12)} LOCKED - ADMIN ONLY</span>`
-          : (currentVal
-            ? `<span class="pill ok">Enabled</span>`
-            : `<span class="pill er">Disabled</span>`);
-        const pendingPill = hasPending ? `<span class="pill pending-req">${ico('clock', 12)} Pending Request</span>` : '';
-        const metaTxt = p.updated_at
-          ? `Last updated: ${ft(p.updated_at)}${p.updated_by ? ' by ' + esc(p.updated_by) : ''}`
-          : 'Default setting';
-        return `
+    const currentVal = Object.prototype.hasOwnProperty.call(pendingPermChanges, p.key) ? pendingPermChanges[p.key] : !!p.enabled;
+    const isLocked = !!p.admin_only || p.key === 'system.storage';
+    const hasPending = pendingByKey.has(p.key);
+    const statusPill = isLocked
+      ? `<span class="pill locked">${ico('lock', 12)} LOCKED - ADMIN ONLY</span>`
+      : (currentVal
+        ? `<span class="pill ok">Enabled</span>`
+        : `<span class="pill er">Disabled</span>`);
+    const pendingPill = hasPending ? `<span class="pill pending-req">${ico('clock', 12)} Pending Request</span>` : '';
+    const metaTxt = p.updated_at
+      ? `Last updated: ${ft(p.updated_at)}${p.updated_by ? ' by ' + esc(p.updated_by) : ''}`
+      : 'Default setting';
+    return `
           <div class="perm-row">
             <div class="perm-info">
               <div class="perm-title">${esc(p.name)} ${statusPill} ${pendingPill}</div>
@@ -2436,14 +3282,14 @@ function renderBmAccess() {
             </div>
             <div class="perm-ctrl">
               ${isLocked
-                ? `<span class="mu small" style="font-weight:600">Admin Only</span>`
-                : `<label class="perm-switch" title="Toggle ${esc(p.name)} for all BM users">
+        ? `<span class="mu small" style="font-weight:600">Admin Only</span>`
+        : `<label class="perm-switch" title="Toggle ${esc(p.name)} for all BM users">
                      <input type="checkbox" data-perm-key="${esc(p.key)}" ${currentVal ? 'checked' : ''}>
                      <span class="perm-slider"></span>
                    </label>`}
             </div>
           </div>`;
-      }).join('')}
+  }).join('')}
     </div>
   `).join('');
 
@@ -2539,8 +3385,8 @@ function renderBmRequests() {
         <b>Note:</b> Approving a request enables that permission <b>globally for all BM users</b>, not only the requesting BM. You can change any permission later in <b>BM Access Management</b>.
       </div>
       ${reqs.length
-        ? table(['BM Name', 'Requested Feature', 'Reason', 'Request Date', 'Status', 'Actions'], rowsHtml)
-        : empty('No BM permission requests yet.')}
+      ? table(['BM Name', 'Requested Feature', 'Reason', 'Request Date', 'Status', 'Actions'], rowsHtml)
+      : empty('No BM permission requests yet.')}
     </div>`;
 }
 
@@ -2613,7 +3459,10 @@ async function fetchNotes() {
 /* Refresh only lists, so typing in a form is never lost */
 async function refreshCalls() {
   if (tab === 'records') await Promise.all([load(), drawTrend()]);
-  else if (tab === 'calls' && me?.role === 'sde') {
+  else if (tab === 'home' && me?.role === 'esa') {
+    const res = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
+    if (res && $('#stats')) await updateOverviewStats($('#stats'), res.counts, { role: 'esa', clickableRejected: true });
+  } else if (tab === 'calls' && me?.role === 'sde') {
     if ($('#sde_drill_list') && sdeActiveCompany) await VIEWS._sdeCallsDrilldown(sdeActiveCompany);
     else await VIEWS._sdeCallsGrouped();
   }
@@ -2842,7 +3691,32 @@ async function manage(action, d, done = 'Saved') {
 
 /* ---------- events ---------- */
 const ACTIONS = {
-  tab: id => go(id),
+  tab: id => { $('#app_shell')?.classList.remove('sb-open'); go(id); },
+  sb_collapse: () => {
+    sidebarCollapsed = !sidebarCollapsed;
+    $('#app_shell')?.classList.toggle('collapsed', sidebarCollapsed);
+    try { localStorage.setItem('cc_sb_col', sidebarCollapsed ? '1' : '0'); } catch { /* ignore */ }
+  },
+  sb_open: () => $('#app_shell')?.classList.add('sb-open'),
+  sb_close: () => $('#app_shell')?.classList.remove('sb-open'),
+  ov_toggle_pending: () => {
+    ovPendingExpanded = !ovPendingExpanded;
+    const el = $('#stats') || $('#sde_stats');
+    if (el && ovLastData) el.innerHTML = renderOverviewCards(ovLastData);
+  },
+  ov_rejected_filter: async () => {
+    if (tab === 'home' && me?.role === 'esa') {
+      await go('mycalls');
+      F.status = 'Rejected';
+      load();
+    } else if (tab === 'mycalls' || tab === 'records') {
+      F.status = 'Rejected';
+      page = 0;
+      load();
+    } else if (me?.role === 'sde') {
+      go('sde_analytics');
+    }
+  },
   logout: async () => { await disablePush(); await call('api_logout', {}, true); store.clear(); location.href = me.role === 'esa' ? 'index.html' : 'staff.html'; },
   close: (id, el) => el.closest('.ov').remove(),
   notes: showNotes,
@@ -2871,6 +3745,17 @@ const ACTIONS = {
   page: id => { page = +id; picked.clear(); load(); },
   reset: () => go(tab),
   detail,
+  ov_list: kind => {
+    const items = ovListCache[kind] || [];
+    const title = kind === 'pending' ? 'Pending Review' : 'Completed Calls';
+    const isSde = me?.role === 'sde';
+    const body = items.length
+      ? (isSde
+        ? table(['Company Name', kind === 'pending' ? 'Pending Calls' : 'Completed Calls'], items.map(g => `<tr><td><b>${esc(g.name)}</b></td><td><b>${g.count}</b></td></tr>`).join(''))
+        : table(['Customer Name', 'Ticket Number', 'Company'], items.map(x => `<tr class="cl" data-act="detail" data-id="${esc(x.id)}"><td><b>${esc(x.customer_name || '—')}</b></td><td>${esc(x.ticket_no)}</td><td>${esc(x.company || '—')}</td></tr>`).join('')))
+      : empty('No records found.');
+    modal(`<h2>${title} (${items.length})</h2>${body}`, 'lg');
+  },
   call_edit: id => {
     if (me?.role === 'bm' && !hasPerm('calls.edit')) return showPermissionDeniedModal('calls.edit');
     const x = rows.find(r => r.id === id);
@@ -3519,7 +4404,12 @@ document.addEventListener('submit', async e => {
       if (ok) {
         toast('Cancel Call submitted successfully');
         form.reset(); $('#cd').value = ''; delete $('#cd')?.dataset.manual;
-        await go('mycalls');
+        if (tab === 'home') {
+          const res = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
+          if (res && $('#stats')) await updateOverviewStats($('#stats'), res.counts, { role: 'esa', clickableRejected: true });
+        } else {
+          await go('mycalls');
+        }
       }
     } else if (form.id === 'filters') {
       readFilters(); page = 0; path = [];
