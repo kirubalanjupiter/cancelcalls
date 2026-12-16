@@ -95,3 +95,75 @@ async function api(fn, args = {}, quiet = false) {
     if (!quiet) toast(e instanceof TypeError ? 'No connection. Check your internet.' : e.message, true);
   }
 }
+
+/* Browser inspection & DevTools detection (deterrent only; real security is enforced server-side) */
+(() => {
+  const MSG = 'Unauthorized browser inspection detected. Please login again.';
+  const FLAG = 'cc_inspect_msg';
+  let triggered = false;
+
+  try {
+    if (sessionStorage.getItem(FLAG) === '1') {
+      sessionStorage.removeItem(FLAG);
+      if ($('#toast')) toast(MSG, true);
+    }
+  } catch { /* ignore storage errors */ }
+
+  function handleInspectDetected() {
+    if (triggered) return;
+    triggered = true;
+    const hadSession = !!store.get();
+    store.clear();
+    const isAuthPage = document.body?.dataset?.page && document.body.dataset.page !== 'app';
+    if (isAuthPage) {
+      toast(MSG, true);
+      setTimeout(() => { triggered = false; }, 1200);
+      return;
+    }
+    if (hadSession || document.body?.dataset?.page === 'app') {
+      try { sessionStorage.setItem(FLAG, '1'); } catch { /* ignore */ }
+      location.replace('index.html');
+    } else {
+      toast(MSG, true);
+      setTimeout(() => { triggered = false; }, 1200);
+    }
+  }
+
+  document.addEventListener('contextmenu', e => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault();
+  });
+
+  document.addEventListener('keydown', e => {
+    const k = (e.key || '').toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    const isF12 = k === 'f12' || e.keyCode === 123;
+    const isViewSource = mod && !e.shiftKey && !e.altKey && k === 'u';
+    const isDevTools = mod && (e.shiftKey || e.altKey) && (k === 'i' || k === 'j' || k === 'c' || k === 'k' || k === 'e' || k === 'u');
+    if (isF12 || isViewSource || isDevTools) {
+      e.preventDefault();
+      handleInspectDetected();
+    }
+  });
+
+  // Non-blocking DevTools console probe (skips mobile/touch viewports to avoid false positives)
+  const isDesktop = () => window.innerWidth >= 768 && !('ontouchstart' in window && navigator.maxTouchPoints > 0);
+  const probe = () => {
+    if (triggered || !isDesktop()) return;
+    let opened = false;
+    const bait = new Image();
+    Object.defineProperty(bait, 'id', {
+      get() {
+        opened = true;
+        return '';
+      }
+    });
+    try {
+      const con = globalThis['console'];
+      if (con && typeof con['log'] === 'function') con['log'](bait);
+    } catch { /* ignore */ }
+    if (opened) handleInspectDetected();
+  };
+
+  setInterval(probe, 1500);
+})();
