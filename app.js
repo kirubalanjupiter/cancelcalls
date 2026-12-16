@@ -2429,7 +2429,7 @@ const VIEWS = {
           </div>
           ${canSeeSecret ? `<div class="row" style="margin:12px 0 14px 0;background:var(--card-bg,#f4f7fb);padding:10px 14px;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div>
-              <b>${ico('key', 14)} Registration Secret Key:</b> <code style="font-size:0.95rem;background:rgba(0,0,0,0.06);padding:2px 8px;border-radius:6px;font-weight:700">${esc(O.staff_secret || 'BLUESTAR2026')}</code>
+              <b>${ico('key', 14)} Registration Secret Key:</b> <code style="font-size:0.95rem;background:rgba(0,0,0,0.06);padding:2px 8px;border-radius:6px;font-weight:700">${esc(O.staff_secret || 'Not configured')}</code>
               <span class="mu small" style="margin-left:8px">(Share this with new SDE/BM users to register)</span>
             </div>
             <button type="button" class="btn sm" data-act="edit_staff_secret">${ico('edit', 14)} Change Secret Key</button>
@@ -2976,7 +2976,7 @@ function renderBackupDashboard() {
           <td>${fmtBytes(b.size)}</td>
           <td><span class="chip">Local Only</span></td>
           <td class="acts">
-            <button type="button" class="btn sm" onclick="downloadBase64Zip('${b.zip_b64}', '${esc(b.filename)}')">Download Again</button>
+            <button type="button" class="btn sm" data-act="bk_dl_local" data-id="${esc(b.filename)}">Download Again</button>
           </td>
         </tr>`).join('');
 
@@ -3836,9 +3836,13 @@ const ACTIONS = {
       <div id="cnt" class="chip" style="margin-bottom:12px"></div>
       <div id="list" style="max-height:360px;overflow-y:auto"></div>
       <div class="row" style="justify-content:flex-end;margin-top:16px">
-        <button type="button" class="btn pri" onclick="document.querySelectorAll('.ov').forEach(el=>el.remove());if(tab==='sde_companies')VIEWS.sde_companies();">Done</button>
+        <button type="button" class="btn pri" id="sc_done_btn">Done</button>
       </div>
     `);
+    $('#sc_done_btn')?.addEventListener('click', () => {
+      document.querySelectorAll('.ov').forEach(el => el.remove());
+      if (tab === 'sde_companies') VIEWS.sde_companies();
+    });
     drawCompanies();
     if ($('#cq')) $('#cq').oninput = drawCompanies;
   },
@@ -3912,10 +3916,12 @@ const ACTIONS = {
   },
   bk_drive_connect: async () => {
     if (me?.role !== 'admin') return;
-    const res = await backupEdge('oauth_url');
+    const res = await backupEdge('oauth_url', { origin: location.origin });
     if (!res?.url) return;
     window.open(res.url, 'cc_gdrive_oauth', 'width=540,height=640');
+    const expectedOrigin = new URL(CONFIG.SUPABASE_URL).origin;
     const onMsg = e => {
+      if (e.origin !== expectedOrigin) return;
       if (e.data?.type === 'cc_gdrive_connected') {
         window.removeEventListener('message', onMsg);
         toast('Google Drive connected: ' + (e.data.email || ''));
@@ -3923,6 +3929,10 @@ const ACTIONS = {
       }
     };
     window.addEventListener('message', onMsg);
+  },
+  bk_dl_local: id => {
+    const b = (localBackups || []).find(x => x.filename === id);
+    if (b?.zip_b64) downloadBase64Zip(b.zip_b64, b.filename);
   },
   bk_drive_test: async () => {
     const res = await backupEdge('drive_test');
@@ -3958,7 +3968,10 @@ const ACTIONS = {
       }
       localBackups.unshift({ filename: res.filename, size: res.size, at: new Date().toISOString(), zip_b64: res.zip_b64 });
       if (localBackups.length > 5) localBackups.pop();
-      if (prog) prog.innerHTML = `Created <b>${esc(res.filename)}</b> (${fmtBytes(res.size)}) — <button type="button" class="btn sm" onclick="downloadBase64Zip('${res.zip_b64}', '${esc(res.filename)}')">Download ZIP</button>`;
+      if (prog) {
+        prog.innerHTML = `Created <b>${esc(res.filename)}</b> (${fmtBytes(res.size)}) — <button type="button" class="btn sm" id="bk_manual_dl_btn">Download ZIP</button>`;
+        $('#bk_manual_dl_btn')?.addEventListener('click', () => downloadBase64Zip(res.zip_b64, res.filename));
+      }
       await loadBackupDashboard();
     } finally {
       backupBusy = false;
@@ -4081,7 +4094,7 @@ const ACTIONS = {
   },
   edit_staff_secret: async () => {
     if (me?.role === 'bm' && !hasPerm('settings.secret_key')) return showPermissionDeniedModal('settings.secret_key');
-    const cur = O.staff_secret || 'BLUESTAR2026';
+    const cur = O.staff_secret || '';
     const k = await ask('Set new Staff Registration Secret Key (Security Code)', { input: true, value: cur, ok: 'Update Key' });
     if (k && k.trim()) {
       const r = await admin('set_staff_secret', { value: k.trim() });
@@ -4485,7 +4498,12 @@ document.addEventListener('submit', async e => {
 /* ---------- start ---------- */
 async function start() {
   me = await call('api_me');
-  if (!me) { $('#app').innerHTML = '<div class="auth"><div class="nu login"><p>Could not connect.</p><button class="btn pri" onclick="location.reload()">Try again</button> <button class="btn" onclick="store.clear();location.href=\'index.html\'">Logout</button></div></div>'; return; }
+  if (!me) {
+    $('#app').innerHTML = '<div class="auth"><div class="nu login"><p>Could not connect.</p><button class="btn pri" id="retry_btn">Try again</button> <button class="btn" id="err_logout_btn">Logout</button></div></div>';
+    $('#retry_btn')?.addEventListener('click', () => location.reload());
+    $('#err_logout_btn')?.addEventListener('click', () => { store.clear(); location.href = 'index.html'; });
+    return;
+  }
   if (me.role !== 'esa') O = await call('api_options') || { companies: [], lcodes: [], staff: [], mine: [] };
   if (location.hash === '#must') {
     history.replaceState(null, '', 'dashboard.html');
