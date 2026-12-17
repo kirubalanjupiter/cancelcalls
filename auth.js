@@ -20,11 +20,11 @@ const VIEWS = {
   ],
   esa_register: () => [
     'ESA Registration',
-    'Register once with your primary L-Code and Company name.',
+    'Register once with your primary L-Code and ESA name.',
     field('lcode', 'Primary L-Code *', 'required maxlength="30" autocapitalize="characters" placeholder="e.g. L123"')
-    + field('company', 'Company Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
+    + field('company', 'ESA Name (Service Center Name) *', 'required maxlength="100" placeholder="e.g. Zenith Telecom"')
     + '<button class="btn pri">Register ESA</button>',
-    '<a href="index.html">Already registered? ESA Login</a><a href="staff_register.html" style="margin-top:6px;opacity:0.85">Staff Registration (SDE / BM) →</a>'
+    '<a href="index.html">Already registered? ESA Login</a>'
   ],
   register: () => VIEWS.esa_register(),
   staff: () => {
@@ -166,7 +166,7 @@ async function submit(e) {
       return;
     }
     if (!company) {
-      toast('Please enter your Company Name.', true);
+      toast('Please enter your ESA Name.', true);
       $('#company')?.focus();
       btn.disabled = false;
       return;
