@@ -3,11 +3,11 @@ const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
 let me, O = {}, tab = '', F = {}, page = 0, rows = [], overviewRows = [], ovListCache = { pending: [], approved: [] }, ovPendingExpanded = false, ovLastData = null, picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
-let bmAllRows = [], bmLastDashSig = '', bmLastTreeSig = '', bmDashPeriod = 'thismonth', bmDashFrom = '', bmDashTo = '', bmDashSdeId = '', bmDashCoId = '', bmDashCallStatus = '', bmDashCallQ = '', bmDashCallPage = 0;
-let bmTreeQ = '', bmTreeSde = '', bmTreeLc = '', bmTreeCo = '', bmTreeStatus = '', bmTreePeriod = '30d', bmTreeFrom = '', bmTreeTo = '';
+let bmAllRows = [], bmLastDashSig = '', bmLastTreeSig = '', bmDashPeriod = 'all', bmDashFrom = '', bmDashTo = '', bmDashSdeId = '', bmDashCoId = '', bmDashCallStatus = '', bmDashCallQ = '', bmDashCallPage = 0;
+let bmTreeQ = '', bmTreeSde = '', bmTreeLc = '', bmTreeCo = '', bmTreeStatus = '', bmTreePeriod = 'all', bmTreeFrom = '', bmTreeTo = '';
 const bmTreeOpenSdes = new Set(), bmTreeOpenLcs = new Set(), bmTreeOpenEsas = new Set(), bmTreeCallLimits = new Map();
 let sidebarCollapsed = (() => { try { return localStorage.getItem('cc_sb_col') === '1'; } catch { return false; } })();
-let rankPeriod = 'thismonth', rankFrom = '', rankTo = '';
+let rankPeriod = 'all', rankFrom = '', rankTo = '';
 let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaffRole = '', adminStaffStatus = '', adminCoQ = '', adminLcQ = '', adminLcCo = '', adminLcStatus = '', adminLcPage = 0, adminMapQ = '', adminPermQ = '', adminPermCat = '', pendingPermChanges = {}, bmPermsData = null, systemSubTab = 'storage', backupBusy = false, driveState = null, driveFiles = [], backupSched = null, localBackups = [];
 
 /* ---------- dynamic BM permissions ---------- */
@@ -1508,6 +1508,10 @@ function bmDateRange(period, customFrom, customTo) {
     const f = addDaysIso(today, -29);
     return { from: f, to: today, label: `Last 30 Days (${fd(f)} – ${fd(today)})` };
   }
+  if (period === 'thismonth') {
+    const f = today.slice(0, 8) + '01';
+    return { from: f, to: today, label: `This Month (${fd(f)} – ${fd(today)})` };
+  }
   if (period === 'all') return { from: '', to: '', label: 'All Time' };
   const f = customFrom || addDaysIso(today, -6);
   const t = customTo || today;
@@ -1525,8 +1529,8 @@ function bmLoadMeta(count, maxCount) {
 
 async function fetchBmCallsForRange(from, to) {
   const f = {};
-  if (from) f.from = from;
-  if (to) f.to = to;
+  if (from) f.sub_from = from;
+  if (to) f.sub_to = to;
   let all = [];
   for (let offset = 0; ; offset += 1000) {
     const r = await call('api_calls', { f, p_limit: 1000, p_offset: offset }, offset > 0);
@@ -1576,6 +1580,7 @@ function buildBmHierarchy(allCalls) {
     return { total: list.length, Pending, Approved, Rejected };
   };
 
+  const mappedCoIds = new Set();
   const sdeNodes = sdes.map(s => {
     const assignedCoIds = [...new Set((s.companies || []).map(String))];
     const esaList = [];
@@ -1583,6 +1588,7 @@ function buildBmHierarchy(allCalls) {
     let lcCount = 0;
 
     assignedCoIds.forEach(cid => {
+      mappedCoIds.add(cid);
       const co = compById.get(cid);
       const coCalls = callsByCo.get(cid) || [];
       const coLcs = lcsByCo.get(cid) || [];
@@ -1613,6 +1619,39 @@ function buildBmHierarchy(allCalls) {
     };
   }).sort((a, b) => b.total - a.total || b.Pending - a.Pending || a.name.localeCompare(b.name));
 
+  const unmappedEsas = [];
+  const unmappedCalls = [];
+  let unmappedLcCount = 0;
+  callsByCo.forEach((coCalls, cid) => {
+    if (mappedCoIds.has(cid)) return;
+    const co = compById.get(cid);
+    const coLcs = lcsByCo.get(cid) || [];
+    unmappedLcCount += coLcs.length;
+    unmappedCalls.push(...coCalls);
+    unmappedEsas.push({
+      id: cid || 'unknown',
+      name: co?.name || coCalls[0]?.company || 'Unassigned ESA',
+      lcodes: coLcs.length ? coLcs.map(l => l.lcode) : [...new Set(coCalls.map(c => c.lcode).filter(Boolean))],
+      lcodeObjs: coLcs,
+      calls: coCalls,
+      ...summarize(coCalls)
+    });
+  });
+  if (unmappedCalls.length) {
+    sdeNodes.push({
+      id: '__unassigned__',
+      name: 'Unassigned ESAs',
+      user_id: 'Not mapped to an SDE',
+      active: true,
+      isUnassigned: true,
+      esaCount: unmappedEsas.length,
+      lcCount: unmappedLcCount,
+      esas: unmappedEsas.sort((a, b) => b.total - a.total || b.Pending - a.Pending || a.name.localeCompare(b.name)),
+      calls: unmappedCalls,
+      ...summarize(unmappedCalls)
+    });
+  }
+
   return { sdeNodes, compById, lcById, lcsByCo, callsByCo, callsByLc, summarize };
 }
 
@@ -1636,11 +1675,17 @@ function renderBmDayDistribution(allCalls, from, to) {
       const d = addDaysIso(from, i);
       daysMap.set(d, 0);
     }
+  } else {
+    const today = istDate();
+    for (let i = -13; i <= 0; i++) {
+      daysMap.set(addDaysIso(today, i), 0);
+    }
   }
   (allCalls || []).forEach(c => {
-    const d = (c.created_date || '').slice(0, 10) || (c.submitted_at ? istDate(c.submitted_at) : '');
+    const d = c.submitted_at ? istDate(c.submitted_at) : (c.created_date || '').slice(0, 10);
     if (!d) return;
-    daysMap.set(d, (daysMap.get(d) || 0) + 1);
+    if (from && to) daysMap.set(d, (daysMap.get(d) || 0) + 1);
+    else if (daysMap.has(d)) daysMap.set(d, daysMap.get(d) + 1);
   });
   const entries = [...daysMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
   if (!entries.length) return empty('No call activity in this period.');
@@ -2100,31 +2145,67 @@ const VIEWS = {
     }
 
     const today = istDate();
-    let from = '', to = today, dateLabel = 'This Month';
-    if (rankPeriod === 'today') {
-      from = today;
+    let from = '', to = '', dateLabel = 'All Time', prevFrom = '', prevTo = '';
+    if (rankPeriod === 'all') {
+      from = '';
+      to = '';
+      dateLabel = 'All Time';
+    } else if (rankPeriod === 'today') {
+      from = to = today;
+      prevFrom = prevTo = addDaysIso(today, -1);
       dateLabel = `Today (${fd(today)})`;
     } else if (rankPeriod === '7d') {
       from = addDaysIso(today, -6);
+      to = today;
+      prevTo = addDaysIso(from, -1);
+      prevFrom = addDaysIso(from, -7);
       dateLabel = `Last 7 Days (${fd(from)} – ${fd(today)})`;
     } else if (rankPeriod === '30d') {
       from = addDaysIso(today, -29);
+      to = today;
+      prevTo = addDaysIso(from, -1);
+      prevFrom = addDaysIso(from, -30);
       dateLabel = `Last 30 Days (${fd(from)} – ${fd(today)})`;
     } else if (rankPeriod === 'thismonth') {
       from = today.slice(0, 8) + '01';
+      to = today;
+      const [yr, mo, dy] = today.split('-').map(Number);
+      const pYr = mo === 1 ? yr - 1 : yr;
+      const pMo = mo === 1 ? 12 : mo - 1;
+      const pLastDay = new Date(Date.UTC(pYr, pMo, 0)).getUTCDate();
+      const pad = n => String(n).padStart(2, '0');
+      prevFrom = `${pYr}-${pad(pMo)}-01`;
+      prevTo = `${pYr}-${pad(pMo)}-${pad(Math.min(dy, pLastDay))}`;
       dateLabel = `This Month (${fd(from)} – ${fd(today)})`;
     } else {
       from = rankFrom || today.slice(0, 8) + '01';
       to = rankTo || today;
+      if (istDayMs(to) >= istDayMs(from)) {
+        const span = Math.round((istDayMs(to) - istDayMs(from)) / 864e5);
+        prevTo = addDaysIso(from, -1);
+        prevFrom = addDaysIso(prevTo, -span);
+      }
       dateLabel = `Custom (${fd(from)} – ${fd(to)})`;
     }
 
-    const rep = await call('api_report', { f: { from, to } }) || { groups: [] };
+    const repFilter = from && to ? { sub_from: from, sub_to: to } : {};
+    const [repRes, prevRes] = await Promise.all([
+      call('api_report', { f: repFilter }),
+      prevFrom && prevTo ? call('api_report', { f: { sub_from: prevFrom, sub_to: prevTo } }, true) : Promise.resolve(null)
+    ]);
+    const rep = repRes || { groups: [] };
+    const prevMap = new Map();
+    (prevRes?.groups || []).forEach(g => {
+      const name = String(g.company || '—').trim();
+      const key = String(g.company_id || name.toLowerCase());
+      prevMap.set(key, (prevMap.get(key) || 0) + Number(g.total || 0));
+    });
+
     const map = new Map();
     (rep.groups || []).forEach(g => {
       const name = String(g.company || '—').trim();
       const key = String(g.company_id || name.toLowerCase());
-      if (!map.has(key)) map.set(key, { name, total: 0, Pending: 0, Approved: 0, Rejected: 0 });
+      if (!map.has(key)) map.set(key, { key, name, total: 0, Pending: 0, Approved: 0, Rejected: 0 });
       const m = map.get(key);
       m.total += Number(g.total || 0);
       m.Pending += Number(g.Pending || 0);
@@ -2140,9 +2221,31 @@ const VIEWS = {
     const maxCalls = ranked[0]?.total || 1;
     ranked.forEach((x, idx) => {
       x.rank = idx + 1;
+      x.prevTotal = prevMap.get(x.key) || 0;
+      x.sharePct = grandTotal ? Math.round((x.total / grandTotal) * 100) : 0;
+      if (rankPeriod === 'all') {
+        x.trendDir = 'flat';
+        x.trendLabel = `${x.sharePct}%`;
+      } else if (x.prevTotal === 0) {
+        x.trendDir = 'up';
+        x.trendLabel = 'New';
+      } else {
+        const diffPct = Math.round(((x.total - x.prevTotal) / x.prevTotal) * 100);
+        if (diffPct > 0) {
+          x.trendDir = 'up';
+          x.trendLabel = `↑ +${diffPct}%`;
+        } else if (diffPct < 0) {
+          x.trendDir = 'down';
+          x.trendLabel = `↓ ${diffPct}%`;
+        } else {
+          x.trendDir = 'flat';
+          x.trendLabel = '0%';
+        }
+      }
     });
 
     const periodBtns = [
+      ['all', 'All Time'],
       ['today', 'Today'],
       ['7d', 'Last 7 Days'],
       ['30d', 'Last 30 Days'],
@@ -2174,7 +2277,10 @@ const VIEWS = {
         <td><b>${x.total}</b></td>
         <td>${x.Approved}</td>
         <td>
-          <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
+          <div class="rank-bar-wrap" title="${rankPeriod === 'all' ? `${x.total} of ${grandTotal} total requests (${x.sharePct}% share)` : `Current: ${x.total} · Previous period: ${x.prevTotal} (${x.sharePct}% share)`}">
+            <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
+            <span class="rank-trend ${x.trendDir}">${esc(x.trendLabel || '—')}</span>
+          </div>
         </td>
       </tr>`;
     }).join('');
@@ -2798,10 +2904,12 @@ const VIEWS = {
     const { sdeNodes, summarize } = buildBmHierarchy(allCalls);
 
     const periodBtns = [
+      ['all', 'All Time'],
       ['today', 'Today'],
       ['yesterday', 'Yesterday'],
       ['7d', 'Last 7 Days'],
       ['30d', 'Last 30 Days'],
+      ['thismonth', 'This Month'],
       ['custom', 'Custom']
     ].map(([k, lbl]) => `<button type="button" class="seg-btn${bmDashPeriod === k ? ' on' : ''}" data-bm-period="${k}">${lbl}</button>`).join('');
 
@@ -2980,10 +3088,11 @@ const VIEWS = {
     const resolved = overall.Approved + overall.Rejected;
     const closureRate = overall.total ? Math.round((resolved / overall.total) * 100) : 0;
 
+    const realSdes = sdeNodes.filter(s => !s.isUnassigned);
     const maxSdeCalls = Math.max(0, ...sdeNodes.map(s => s.total));
-    const highestSde = sdeNodes.find(s => s.total > 0) || null;
-    const lowestSde = sdeNodes.length ? [...sdeNodes].sort((a, b) => a.total - b.total || a.name.localeCompare(b.name))[0] : null;
-    const highestPendSde = [...sdeNodes].sort((a, b) => b.Pending - a.Pending)[0];
+    const highestSde = realSdes.find(s => s.total > 0) || null;
+    const lowestSde = realSdes.length ? [...realSdes].sort((a, b) => a.total - b.total || a.name.localeCompare(b.name))[0] : null;
+    const highestPendSde = [...realSdes].sort((a, b) => b.Pending - a.Pending)[0];
 
     const allEsasMap = new Map();
     sdeNodes.forEach(s => s.esas.forEach(e => {
@@ -3260,6 +3369,7 @@ const VIEWS = {
             <option value="yesterday" ${bmTreePeriod === 'yesterday' ? 'selected' : ''}>Yesterday</option>
             <option value="7d" ${bmTreePeriod === '7d' ? 'selected' : ''}>Last 7 Days</option>
             <option value="30d" ${bmTreePeriod === '30d' ? 'selected' : ''}>Last 30 Days</option>
+            <option value="thismonth" ${bmTreePeriod === 'thismonth' ? 'selected' : ''}>This Month</option>
             <option value="all" ${bmTreePeriod === 'all' ? 'selected' : ''}>All Time</option>
             <option value="custom" ${bmTreePeriod === 'custom' ? 'selected' : ''}>Custom</option>
           </select></div>
@@ -3369,7 +3479,7 @@ function renderRankingCanvasPng(list, dateLabel, grandTotal) {
   ctx.fillText('ESA / Service Centre', 110, ty + 24);
   ctx.fillText('Submitted', 440, ty + 24);
   ctx.fillText('Approved', 545, ty + 24);
-  ctx.fillText('Trend', 665, ty + 24);
+  ctx.fillText('Trend', 655, ty + 24);
 
   const maxCalls = list[0]?.total || 1;
   list.forEach((x, idx) => {
@@ -3408,12 +3518,15 @@ function renderRankingCanvasPng(list, dateLabel, grandTotal) {
     ctx.font = '13px system-ui, -apple-system, sans-serif';
     ctx.fillText(String(x.Approved), 565, ry + 27);
 
-    // Trend pill bar
-    const bx = 665, by = ry + 18, bw = 145, bh = 10;
+    // Trend pill bar + trend label
+    const bx = 655, by = ry + 18, bw = 112, bh = 10;
     roundRect(bx, by, bw, bh, 5, '#eef2f6', null);
     const fillW = Math.max(10, Math.round((x.total / maxCalls) * bw));
     const barCol = x.rank === 1 ? '#f59e0b' : x.rank === 2 ? '#3b82f6' : x.rank === 3 ? '#f97316' : '#64748b';
     roundRect(bx, by, fillW, bh, 5, barCol, null);
+    ctx.fillStyle = x.trendDir === 'down' ? '#15803d' : x.trendDir === 'up' ? '#b91c1c' : '#475569';
+    ctx.font = 'bold 11.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(x.trendLabel || '—'), bx + bw + 8, ry + 27);
   });
 
   // Warning box
@@ -3455,7 +3568,7 @@ function openRankingShareModal(ranked, dateLabel, grandTotal) {
     '*ESA-wise Cancellation Ranking*',
     `Period: ${dateLabel} | Total Requests: ${grandTotal}`,
     '',
-    ...list.map(x => `#${x.rank}. ${x.name} — ${x.total} Submitted (${x.Approved} Approved)`),
+    ...list.map(x => `#${x.rank}. ${x.name} — ${x.total} Submitted (${x.Approved} Approved${x.trendLabel ? `, Trend: ${x.trendLabel}` : ''})`),
     '',
     'Reduce Avoidable Cancellations. Protect Your Service Rank!',
     'High cancellation activity can impact your service performance and ranking. Please take necessary action to reduce avoidable cancellations and improve service quality.'
@@ -3482,7 +3595,12 @@ function openRankingShareModal(ranked, dateLabel, grandTotal) {
         <td><b>${esc(x.name)}</b></td>
         <td><b>${x.total}</b></td>
         <td>${x.Approved}</td>
-        <td><div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div></td>
+        <td>
+          <div class="rank-bar-wrap">
+            <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
+            <span class="rank-trend ${x.trendDir || 'flat'}">${esc(x.trendLabel || '—')}</span>
+          </div>
+        </td>
       </tr>`;
     }).join('');
 
@@ -3553,6 +3671,7 @@ function openRankingShareModal(ranked, dateLabel, grandTotal) {
           'ESA / Service Centre': x.name,
           'Submitted Cancel Calls': x.total,
           'Approved Cancellations': x.Approved,
+          Trend: x.trendLabel || '—',
           Period: dateLabel
         }));
         const wb = XLSX.utils.book_new();
@@ -4344,10 +4463,11 @@ async function disablePush() {
 let audioCtx = null;
 function unlockAudio() {
   try {
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!audioCtx) audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
   } catch { /* audio unavailable */ }
 }
 document.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -4355,10 +4475,14 @@ document.addEventListener('keydown', unlockAudio, { passive: true });
 
 function beep() {
   try {
+    if (!audioCtx && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => { });
+    if (audioCtx.state === 'suspended') {
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      audioCtx.resume().catch(() => { });
+    }
     const now = audioCtx.currentTime;
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'sine';
