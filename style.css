@@ -1580,6 +1580,44 @@ tbody tr:hover {
   color: var(--tx-heading);
 }
 
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 30px 16px;
+  gap: 6px;
+}
+
+.empty-state .empty-svg {
+  width: 132px;
+  height: auto;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.empty-state .empty-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.empty-state p.mu {
+  margin: 0;
+  max-width: 360px;
+  line-height: 1.45;
+}
+
+.chart .empty-state {
+  width: 100%;
+  padding: 8px 12px;
+}
+
+.chart .empty-state .empty-svg {
+  width: 96px;
+}
+
 /* ==========================================================================
    Modals, Popups & Overlays (Fixed Overlay & Animation)
    ========================================================================== */
@@ -2862,23 +2900,29 @@ tbody tr:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 4px 14px;
+  gap: 10px;
+  padding: 4px 4px 14px;
   border-bottom: 1px solid #f1f5f9;
 }
 
 .sb-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
+  padding: 2px 0;
 }
 
 .sb-brand img {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 8px;
+  object-fit: cover;
+  padding: 0;
+  margin: 0;
+  display: block;
   flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 79, 159, 0.16);
 }
 
 .sb-brand-txt {
@@ -3549,13 +3593,26 @@ tbody tr:hover {
 }
 
 .ov-mini-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   border: 1px dashed #e2e8f0;
   border-radius: 10px;
-  padding: 10px;
-  text-align: center;
+  padding: 8px 10px;
+  min-height: 50px;
+  text-align: left;
   font-size: 0.74rem;
-  color: #94a3b8;
+  font-weight: 500;
+  color: #64748b;
   background: #f8fafc;
+}
+
+.ov-mini-svg {
+  width: 38px;
+  height: 32px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .ov-foot {
@@ -4016,8 +4073,16 @@ body {
 }
 
 .tw table td.col-remarks {
-  min-width: 180px;
-  max-width: 300px;
+  min-width: 170px;
+  max-width: 320px;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.tw table td.col-response {
+  min-width: 170px;
+  max-width: 320px;
   white-space: normal;
   word-break: normal;
   overflow-wrap: break-word;
@@ -4239,22 +4304,24 @@ body {
 .auth-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 0.86rem;
+  gap: 12px;
+  margin: 0 0 4px;
+  font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: rgba(255, 255, 255, 0.95);
+  color: rgba(255, 255, 255, 0.96);
 }
 
 .auth-brand img {
-  height: 30px;
-  width: auto;
-  background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(8px);
-  padding: 3px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.38);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 0;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
 }
 
 .auth-alert-pill {

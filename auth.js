@@ -76,7 +76,7 @@ function draw() {
       <div class="auth-split">
         <section class="auth-hero">
           <div class="auth-brand">
-            <img src="logo.svg" alt="Blue Star">
+            <img src="logo.svg?v=20261219b" alt="Blue Star">
             <span>Cancel Call Management</span>
           </div>
           <div class="auth-alert-pill">${ico('alert', 13)} Service Quality &amp; Rank Notice</div>
@@ -144,11 +144,12 @@ async function submit(e) {
 
   // 2. Login flows
   if (page === 'esa' || page === 'staff') {
+    const keep = !!$('#keep')?.checked;
     const r = page === 'esa'
-      ? await api('api_esa_login', { p_lcode: v('lcode') })
-      : await api('api_staff_login', { p_uid: v('uid'), p_pass: $('#pass').value });
+      ? await api('api_esa_login', { p_lcode: v('lcode'), p_keep: keep })
+      : await api('api_staff_login', { p_uid: v('uid'), p_pass: $('#pass').value, p_keep: keep });
     if (r) {
-      store.set(r.token, $('#keep').checked);
+      store.set(r.token, keep);
       location.href = 'dashboard.html';
       return;
     }

@@ -13,12 +13,12 @@ let adminTab = 'staff', dirTab = 'companies_lcodes', adminStaffQ = '', adminStaf
 /* ---------- dynamic BM permissions ---------- */
 const IMPORTANT_PERMS = new Set(['calls.view', 'calls.respond', 'calls.delete', 'companies.view', 'users.view', 'users.edit', 'companies.delete']);
 const PERM_FALLBACK_NAMES = {
-  'companies.view': 'View ESAs & L-Codes',
+  'companies.view': 'View ESA & L-Codes',
   'companies.add': 'Add ESA',
   'companies.edit': 'Edit ESA',
   'companies.delete': 'Delete ESA',
   'lcodes.manage': 'Manage L-Codes',
-  'companies.assign': 'Assign ESAs (Mapping)',
+  'companies.assign': 'Assign ESA (Mapping)',
   'users.view': 'View Staff Users',
   'users.add': 'Add Staff Users',
   'users.edit': 'Edit / Manage Staff Users',
@@ -134,7 +134,35 @@ const age = x => {
   const d = Math.round((istDayMs(istDate()) - istDayMs(istDate(x.submitted_at))) / 864e5);
   return d <= 0 ? 'today' : d + (d === 1 ? ' day' : ' days') + ' ago';
 };
-const empty = m => `<p class="mu">${m}</p>`;
+const emptyDrawing = (kind = 'empty') => kind === 'done'
+  ? `<svg class="empty-svg" viewBox="0 0 140 110" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="70" cy="56" r="44" fill="#EFF6FF"/>
+      <circle cx="114" cy="24" r="4" fill="#BFDBFE"/>
+      <circle cx="25" cy="34" r="3" fill="#93C5FD"/>
+      <circle cx="118" cy="80" r="3" fill="#A7F3D0"/>
+      <rect x="34" y="24" width="64" height="66" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+      <rect x="52" y="18" width="28" height="11" rx="5.5" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.5"/>
+      <path d="M48 44H84" stroke="#CBD5E1" stroke-width="3" stroke-linecap="round"/>
+      <path d="M48 56H76" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+      <path d="M48 68H68" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="94" cy="74" r="18" fill="#10B981" stroke="#FFFFFF" stroke-width="3"/>
+      <path d="M86.5 74.2L91.5 79.2L101.8 68.8" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`
+  : `<svg class="empty-svg" viewBox="0 0 140 104" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="70" cy="54" r="40" fill="#F1F5F9"/>
+      <circle cx="28" cy="32" r="3" fill="#CBD5E1"/>
+      <circle cx="112" cy="30" r="3.5" fill="#BFDBFE"/>
+      <rect x="36" y="24" width="68" height="58" rx="11" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+      <path d="M36 42H104" stroke="#E2E8F0" stroke-width="2"/>
+      <circle cx="46" cy="33" r="2.5" fill="#CBD5E1"/>
+      <circle cx="54" cy="33" r="2.5" fill="#CBD5E1"/>
+      <circle cx="62" cy="33" r="2.5" fill="#CBD5E1"/>
+      <path d="M50 56H90" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+      <path d="M56 66H84" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="94" cy="72" r="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="2"/>
+      <path d="M104 82L111 89" stroke="#3B82F6" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>`;
+const empty = (m, title = '', kind = 'empty') => `<div class="empty-state">${emptyDrawing(kind)}${title ? `<div class="empty-title">${title}</div>` : ''}<p class="mu">${m}</p></div>`;
 const options = (list, value, selected, label) => list.map(x => `<option value="${esc(value(x))}" ${value(x) === selected ? 'selected' : ''}>${esc(label(x))}</option>`).join('');
 const table = (heads, body) => `<div class="tw"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 const btn = (act, label, id = '', cls = '') => `<button type="button" class="btn sm ${cls}" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
@@ -175,22 +203,22 @@ function tabsFor() {
   if (me.role === 'esa') return [['home', 'Dashboard'], ['mycalls', 'My Calls'], ['esa_analytics', 'Analytics'], ['esa_export', 'Export Cancel Calls'], ['profile', 'My Profile']];
   if (me.role === 'sde') return [
     ['calls', 'Cancel Calls'],
-    ['sde_analytics', 'Analytics & Call Performance'],
+    ['sde_analytics', 'Analytics'],
     ['ranking', 'Cancellation Ranking'],
     ['sde_export', 'Export Cancel Calls'],
-    ['sde_companies', 'My Selected ESAs & Assigned L-Codes'],
+    ['sde_companies', 'My Selected ESA & Assigned L-Codes'],
     ['sde_profile', 'SDE Profile']
   ];
-  if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['ranking', 'Cancellation Ranking'], ['dir', 'ESAs & L-Codes']];
+  if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['ranking', 'Cancellation Ranking'], ['dir', 'ESA & L-Codes']];
   if (me.role === 'bm') {
     const t = [['bm_dashboard', 'Dashboard'], ['bm_tree', 'Mapping Tree']];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) t.push(['manage', 'Manage']);
     t.push(['records', 'Records']);
     if (hasPerm('reports.view')) t.push(['ranking', 'Cancellation Ranking']);
-    t.push(['dir', 'ESAs & L-Codes']);
+    t.push(['dir', 'ESA & L-Codes']);
     return t;
   }
-  return [['records', 'Records'], ['dir', 'ESAs & L-Codes']];
+  return [['records', 'Records'], ['dir', 'ESA & L-Codes']];
 }
 function sidebarItemsFor() {
   if (me.role === 'esa') return [
@@ -204,14 +232,14 @@ function sidebarItemsFor() {
     { act: 'tab', id: 'calls', icon: 'list', label: 'Cancel Calls' },
     { act: 'tab', id: 'sde_analytics', icon: 'analytics', label: 'Analytics' },
     { act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' },
-    { act: 'tab', id: 'sde_companies', icon: 'building', label: 'My ESAs' },
+    { act: 'tab', id: 'sde_companies', icon: 'building', label: 'My ESA' },
     { act: 'tab', id: 'sde_export', icon: 'download', label: 'Export' }
   ];
   if (me.role === 'admin') return [
     { act: 'tab', id: 'manage', icon: 'settings', label: 'Manage' },
     { act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' },
     { act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' },
-    { act: 'tab', id: 'dir', icon: 'building', label: 'ESAs & L-Codes' }
+    { act: 'tab', id: 'dir', icon: 'building', label: 'ESA & L-Codes' }
   ];
   if (me.role === 'bm') {
     const items = [
@@ -225,7 +253,7 @@ function sidebarItemsFor() {
     if (hasPerm('reports.view')) {
       items.push({ act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' });
     }
-    items.push({ act: 'tab', id: 'dir', icon: 'building', label: 'ESAs & L-Codes' });
+    items.push({ act: 'tab', id: 'dir', icon: 'building', label: 'ESA & L-Codes' });
     return items;
   }
   return [];
@@ -245,7 +273,7 @@ function shell() {
       <aside class="sb" id="sidebar">
         <div class="sb-top">
           <div class="sb-brand">
-            <img src="icon.svg" alt="Blue Star">
+            <img src="icon.svg?v=20261219b" alt="Blue Star">
             <span class="sb-brand-txt"><b>Cancel Call</b><small>Portal</small></span>
           </div>
           <button type="button" class="sb-toggle" data-act="sb_collapse" title="Collapse sidebar" aria-label="Collapse sidebar">${ico('menu', 15)}</button>
@@ -380,22 +408,22 @@ function renderOverviewSkeleton() {
   const skelMiniOk = `<div class="ov-stack cnt-1"><div class="ov-stack-item layer-0 static"><span class="ov-mini-ico green">${ico('check', 13)}</span><span class="ov-mini-body"><div class="ov-skel-line" style="width:65%;margin-bottom:4px"></div><div class="ov-skel-line" style="width:45%;height:8px"></div></span></div></div>`;
   return `
     <div class="ov-card">
-      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span><span class="ov-pill ov-pill-blue">…</span></div>
+      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span></div>
       <div class="ov-bars">${bars}</div>
       <div class="ov-foot"><div class="ov-title">Total Requests</div><div class="ov-val">…</div><div class="ov-sub">Logged requests, last 7 days shown above</div></div>
     </div>
     <div class="ov-card">
-      <div class="ov-head"><span class="ov-kicker">${me?.role === 'sde' ? 'Pending ESA' : 'Pending Cancels'}</span><span class="ov-pill ov-pill-amber">…</span></div>
+      <div class="ov-head"><span class="ov-kicker">${me?.role === 'sde' ? 'Pending ESA' : 'Pending Cancels'}</span></div>
       ${skelMini}
-      <div class="ov-foot"><div class="ov-title">Pending Review</div><div class="ov-val">…</div><div class="ov-sub">Requests waiting on an SDE decision</div></div>
+      <div class="ov-foot"><div class="ov-title">Pending Approval</div><div class="ov-val">…</div><div class="ov-sub">Requests waiting on an SDE decision</div></div>
     </div>
     <div class="ov-card">
-      <div class="ov-head"><span class="ov-kicker">Approved Calls</span><span class="ov-pill ov-pill-green">…</span></div>
+      <div class="ov-head"><span class="ov-kicker">Approved Calls</span></div>
       ${skelMiniOk}
       <div class="ov-foot"><div class="ov-title">Approved</div><div class="ov-val">…</div><div class="ov-sub">Successfully cancelled requests</div></div>
     </div>
     <div class="ov-card danger">
-      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span><span class="ov-pill ov-pill-red">…</span></div>
+      <div class="ov-head"><span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span></div>
       <div class="ov-danger-strip"><span class="ov-mini-ico red">${ico('x', 13)}</span><span class="ov-danger-txt">Too Many Cancels? Protect Your Service Rank!</span></div>
       <div class="ov-foot"><div class="ov-title">Rejected</div><div class="ov-val">…</div></div>
     </div>
@@ -408,13 +436,8 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
   const approved = Number(counts?.Approved || 0);
   const rejected = Number(counts?.Rejected || 0);
 
-  const pendingPct = total ? Math.round((pending / total) * 100) : 0;
-  const approvedPct = total ? Math.round((approved / total) * 100) : 0;
-  const rejectedPct = total ? Math.round((rejected / total) * 100) : 0;
-
   const barsData = (trend7 && trend7.length ? trend7.slice(-7) : compute7DayTrendFromRows([]));
   const maxBar = Math.max(1, ...barsData.map(x => Number(x.n || 0)));
-  const todayCount = Number(barsData[barsData.length - 1]?.n || 0);
 
   const barsHtml = barsData.map(x => {
     const n = Number(x.n || 0);
@@ -456,14 +479,30 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
     </button>`;
   };
 
+  const miniEmptySvg = kind => kind === 'pending'
+    ? `<svg class="ov-mini-svg" viewBox="0 0 44 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="20" cy="18" r="15" fill="#EFF6FF"/>
+        <rect x="9" y="7" width="20" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+        <path d="M14 14H24" stroke="#CBD5E1" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M14 19H21" stroke="#E2E8F0" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="30" cy="23" r="7" fill="#10B981" stroke="#FFFFFF" stroke-width="1.8"/>
+        <path d="M27.2 23.1L29.1 25L33 21.1" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`
+    : `<svg class="ov-mini-svg" viewBox="0 0 44 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="20" cy="18" r="15" fill="#F1F5F9"/>
+        <rect x="9" y="8" width="22" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+        <path d="M14 16H26" stroke="#E2E8F0" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M14 21H22" stroke="#E2E8F0" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`;
+
   const renderPendingSection = items => {
-    if (!items || !items.length) return `<div class="ov-mini-empty">No pending requests</div>`;
+    if (!items || !items.length) return `<div class="ov-mini-empty">${miniEmptySvg('pending')}<span>No pending requests</span></div>`;
     const visible = items.slice(0, 3);
     return `<div class="ov-stack cnt-${visible.length}">${visible.map((it, i) => buildStrip(it, 'pending', `layer-${i}`)).join('')}</div>`;
   };
 
   const renderCompletedSection = items => {
-    if (!items || !items.length) return `<div class="ov-mini-empty">No approved calls yet</div>`;
+    if (!items || !items.length) return `<div class="ov-mini-empty">${miniEmptySvg('approved')}<span>No approved calls yet</span></div>`;
     const visible = items.slice(0, 3);
     return `<div class="ov-stack ltr cnt-${visible.length}">${visible.map((it, i) => buildStrip(it, 'approved', `layer-${i}`)).join('')}</div>`;
   };
@@ -471,13 +510,12 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
   const isBmOrAdmin = role === 'bm' || role === 'admin';
   const ovTitles = isBmOrAdmin
     ? ['Total Cancel Requests', 'Pending Approval', 'Approved Calls', 'Rejected Calls']
-    : ['Total Requests', 'Pending Review', 'Approved', 'Rejected'];
+    : ['Total Requests', 'Pending Approval', 'Approved', 'Rejected'];
 
   return `
     <div class="ov-card">
       <div class="ov-head">
         <span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span>
-        <span class="ov-pill ov-pill-blue">${todayCount} Today</span>
       </div>
       <div class="ov-bars">${barsHtml}</div>
       <div class="ov-foot">
@@ -490,7 +528,6 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
     <div class="ov-card ${pendingItems?.length ? 'clickable-card' : ''}" ${pendingItems?.length ? 'data-act="ov_list" data-id="pending" title="Click to view all pending requests"' : ''}>
       <div class="ov-head">
         <span class="ov-kicker">${role === 'sde' ? 'Pending ESA' : 'Pending Cancels'}</span>
-        <span class="ov-pill ov-pill-amber">${pendingPct}%</span>
       </div>
       ${renderPendingSection(pendingItems)}
       <div class="ov-foot">
@@ -503,7 +540,6 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
     <div class="ov-card ${approvedItems?.length ? 'clickable-card' : ''}" ${approvedItems?.length ? 'data-act="ov_list" data-id="approved" title="Click to view all approved calls"' : ''}>
       <div class="ov-head">
         <span class="ov-kicker">Approved Calls</span>
-        <span class="ov-pill ov-pill-green">${approvedPct}%</span>
       </div>
       ${renderCompletedSection(approvedItems)}
       <div class="ov-foot">
@@ -516,7 +552,6 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
     <div class="ov-card danger ${rejected > 0 ? 'clickable' : ''}" ${rejected > 0 ? 'data-act="ov_rejected_filter"' : ''}>
       <div class="ov-head">
         <span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span>
-        <span class="ov-pill ov-pill-red">${rejectedPct}%</span>
       </div>
       <div class="ov-danger-strip">
         <span class="ov-mini-ico red">${ico('x', 13)}</span>
@@ -613,12 +648,12 @@ async function load() {
     });
   }
   if (tab === 'mycalls') document.querySelectorAll('[data-act="esa_status"]').forEach(b => b.classList.toggle('on', b.dataset.id === (F.status || '')));
-  if ($('#list')) $('#list').innerHTML = (rows.length ? (LISTS[tab] ? LISTS[tab]() : LISTS.home()) : empty(tab === 'calls' && !O.mine.length ? 'Select ESAs first. Their Cancel Calls will appear here.' : 'No calls found.')) + pager(r.total, size);
+  if ($('#list')) $('#list').innerHTML = (rows.length ? (LISTS[tab] ? LISTS[tab]() : LISTS.home()) : empty(tab === 'calls' && !O.mine.length ? 'Select ESA first. Their Cancel Calls will appear here.' : 'No calls found.')) + pager(r.total, size);
   drawBulk();
 }
 
 const LISTS = {
-  home: () => table(['Ticket', 'Customer', 'Mobile', 'Created', 'Remarks', 'Status', 'SDE Response'], rows.map(x => `<tr><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${esc(x.mobile_no || '—')}</td><td>${fd(x.created_date)}<div class="mu small">sent ${age(x)}</div></td><td class="col-remarks">${esc(x.remarks)}</td><td>${badge(x)}</td><td>${x.status === 'Pending' ? btn('withdraw', 'Remove', x.id, 'no') : `${esc(x.response_remark || '—')}<div class="mu small">${ft(x.responded_at)}</div>${x.status === 'Rejected' ? `<div style="margin-top:4px">${btn('resubmit', 'Resubmit', x.id)}</div>` : ''}`}</td></tr>`).join('')),
+  home: () => table(['Ticket', 'Customer', 'Mobile', 'Created', 'Remarks', 'SDE Response', 'Status'], rows.map(x => `<tr><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${esc(x.mobile_no || '—')}</td><td>${fd(x.created_date)}<div class="mu small">sent ${age(x)}</div></td><td class="col-remarks">${esc(x.remarks)}</td><td class="col-response">${x.status === 'Pending' ? btn('withdraw', 'Remove', x.id, 'no') : `${esc(x.response_remark || '—')}<div class="mu small">${ft(x.responded_at)}</div>${x.status === 'Rejected' ? `<div style="margin-top:4px">${btn('resubmit', 'Resubmit', x.id)}</div>` : ''}`}</td><td>${badge(x)}</td></tr>`).join('')),
   mycalls: () => LISTS.home(),
   calls: () => rows.map(x => `<div class="cc"><div class="row">
     <label class="acts">${x.status === 'Pending' ? `<input type="checkbox" data-pick="${x.id}" ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.ticket_no)}">` : ''}<b>${esc(x.ticket_no)}</b></label><span>${badge(x)}</span></div>
@@ -1165,13 +1200,13 @@ function renderCompaniesLcodes() {
 
   return `<div class="nu card">
     <div class="row">
-      <h2>ESAs &amp; L-Codes</h2>
+      <h2>ESA &amp; L-Codes</h2>
       <div class="acts">
         <input id="adm_co_q" value="${esc(adminCoQ)}" placeholder="Search ESA or L-Code…" style="max-width:240px">
         <button type="button" class="btn sm pri" data-act="open_add_company">+ Add ESA</button>
       </div>
     </div>
-    ${list.length ? table(['ESA Name', 'L-Codes', 'Count', 'Actions'], body) : empty('No ESAs found.')}
+    ${list.length ? table(['ESA Name', 'L-Codes', 'Count', 'Actions'], body) : empty('No ESA found.')}
   </div>`;
 }
 
@@ -1185,7 +1220,7 @@ function renderMapping() {
       <td><b>${esc(s.name || s.user_id)}</b><div class="mu small">${esc(s.user_id)}</div></td>
       <td class="col-chips">${compNames.length ? compNames.map(n => `<span class="chip" style="margin:2px 4px 2px 0;display:inline-block">${esc(n)}</span>`).join(' ') : '<span class="mu">None assigned</span>'}</td>
       <td><b>${compIds.length}</b></td>
-      <td>${btn('open_map_sde', 'Assign ESAs', s.id, 'pri')}</td>
+      <td>${btn('open_map_sde', 'Assign ESA', s.id, 'pri')}</td>
     </tr>`;
   }).join('');
 
@@ -1196,7 +1231,7 @@ function renderMapping() {
         <input id="adm_map_q" value="${esc(adminMapQ)}" placeholder="Search SDE…" style="max-width:240px">
       </div>
     </div>
-    ${sdes.length ? table(['SDE', 'Assigned ESAs', 'Count', 'Actions'], body) : empty('No SDE accounts found.')}
+    ${sdes.length ? table(['SDE', 'Assigned ESA', 'Count', 'Actions'], body) : empty('No SDE accounts found.')}
   </div>`;
 }
 
@@ -1640,7 +1675,7 @@ function buildBmHierarchy(allCalls) {
   if (unmappedCalls.length) {
     sdeNodes.push({
       id: '__unassigned__',
-      name: 'Unassigned ESAs',
+      name: 'Unassigned ESA',
       user_id: 'Not mapped to an SDE',
       active: true,
       isUnassigned: true,
@@ -1700,7 +1735,7 @@ const VIEWS = {
       <div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div>
       <form class="nu card" id="newcall">
         <div class="row">
-          <h2>New Cancel Call</h2>
+          <h2>Cancel Request</h2>
           <button type="button" class="btn sm" data-act="bulk_import">${ico('upload', 14)} Bulk Import</button>
         </div>
         <div class="frm">
@@ -1761,12 +1796,6 @@ const VIEWS = {
     ]);
     const c = callsRes?.counts || { all: 0, Pending: 0, Approved: 0, Rejected: 0 };
     const total = Number(c.all || 0);
-    const resolved = Number(c.Approved || 0) + Number(c.Rejected || 0);
-    const appRate = resolved ? Math.round((c.Approved / resolved) * 100) : 0;
-    const rejRate = resolved ? Math.round((c.Rejected / resolved) * 100) : 0;
-    const pendRate = total ? Math.round((c.Pending / total) * 100) : 0;
-    const appPctTotal = total ? Math.round((c.Approved / total) * 100) : 0;
-    const rejPctTotal = total ? Math.round((c.Rejected / total) * 100) : 0;
 
     const trend = rep?.trend?.length ? rep.trend : compute7DayTrendFromRows(callsRes?.rows || []);
     const max = Math.max(1, ...trend.map(x => Number(x.n || 0)));
@@ -1776,12 +1805,11 @@ const VIEWS = {
     $('#main').innerHTML = `
       <div class="nu card">
         <div class="row">
-          <h2>Analytics &amp; Call Performance</h2>
+          <h2>Analytics</h2>
           <span class="chip">${esc(me.company)} · ${esc(me.lcode)}</span>
         </div>
         <div class="grid" style="margin-bottom:18px">
           ${statCards(c, false)}
-          ${statCard('Rate', 'Approval Rate', `${appRate}%`, false)}
         </div>
 
         <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Last 14 Days Submission Trend</h3>
@@ -1789,9 +1817,9 @@ const VIEWS = {
 
         <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Status Breakdown</h3>
         <div class="perm-group" style="margin-bottom:18px">
-          <div class="perm-row"><div class="perm-info"><b>Approved Calls</b><div class="perm-desc">${c.Approved} of ${total} total requests (${appRate}% of resolved)</div></div><span class="pill ok">${appPctTotal}%</span></div>
-          <div class="perm-row"><div class="perm-info"><b>Pending Review</b><div class="perm-desc">${c.Pending} waiting on SDE decision</div></div><span class="pill pending-req">${pendRate}%</span></div>
-          <div class="perm-row"><div class="perm-info"><b>Rejected Calls</b><div class="perm-desc">${c.Rejected} rejected (${rejRate}% of resolved)</div></div><span class="pill er">${rejPctTotal}%</span></div>
+          <div class="perm-row"><div class="perm-info"><b>Approved Calls</b><div class="perm-desc">${c.Approved} of ${total} total requests</div></div><span class="pill ok">${c.Approved}</span></div>
+          <div class="perm-row"><div class="perm-info"><b>Pending Approval</b><div class="perm-desc">${c.Pending} waiting on SDE decision</div></div><span class="pill pending-req">${c.Pending}</span></div>
+          <div class="perm-row"><div class="perm-info"><b>Rejected Calls</b><div class="perm-desc">${c.Rejected} rejected requests</div></div><span class="pill er">${c.Rejected}</span></div>
         </div>
 
         <h3 style="font-size:0.92rem;margin:16px 0 10px;color:var(--mu)">Recent Rejections to Review</h3>
@@ -1860,7 +1888,7 @@ const VIEWS = {
       }
       const nPages = Math.max(1, Math.ceil(expTotal / expSize));
       const tbl = table(
-        ['S.No', 'Ticket Number', 'Customer Name', 'Mobile Number', 'Created Date', 'Remarks', 'Status', 'SDE Response'],
+        ['S.No', 'Ticket Number', 'Customer Name', 'Mobile Number', 'Created Date', 'Remarks', 'SDE Response', 'Status'],
         expRows.map((x, i) => `<tr>
           <td class="col-nowrap">${expPage * expSize + i + 1}</td>
           <td class="col-ticket">${esc(x.ticket_no)}</td>
@@ -1868,8 +1896,8 @@ const VIEWS = {
           <td class="col-nowrap">${esc(x.mobile_no || '—')}</td>
           <td class="col-nowrap">${fd(x.created_date)}</td>
           <td class="col-remarks">${esc(x.remarks)}</td>
+          <td class="col-response">${esc(x.response_remark || '—')}</td>
           <td class="col-nowrap">${badge(x)}</td>
-          <td class="col-nowrap">${esc(x.response_remark || '—')}</td>
         </tr>`).join('')
       );
       const pg = `<div class="row" style="margin:14px 0 0">
@@ -1930,8 +1958,8 @@ const VIEWS = {
   },
   async profile() {
     const f = (id, label, value, attrs = '') => `<div><label class="l" for="${id}">${label}</label><input id="${id}" value="${esc(value)}" ${attrs}></div>`;
-    $('#main').innerHTML = `<form class="nu card" id="profile"><h2>My Profile</h2><p class="mu">Your primary L-Code is your login. After changing it, login with the new L-Code.</p><div class="frm">
-      ${f('p_lcode', 'Primary L-Code', me.lcode, 'required maxlength="30"')}${f('p_company', 'ESA Name', me.company, 'required maxlength="100"')}
+    $('#main').innerHTML = `<form class="nu card" id="profile"><h2>My Profile</h2><p class="mu">Your primary L-Code is locked to your account and cannot be modified here.</p><div class="frm">
+      ${f('p_lcode', 'Primary L-Code', me.lcode, 'readonly disabled')}${f('p_company', 'ESA Name', me.company, 'required maxlength="100"')}
       </div><button class="btn pri">Save Changes</button></form>`;
   },
   async calls() {
@@ -1980,7 +2008,10 @@ const VIEWS = {
         <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
           ${renderOverviewSkeleton()}
         </div>
-        <div class="nu card"><h2>Cancel Calls</h2><p class="mu">${ico('check_circle', 16)} No pending calls at the moment. All calls have been processed.</p></div>`;
+        <div class="nu card">
+          <div class="row"><h2>Cancel Calls</h2></div>
+          ${empty('No pending calls at the moment. All calls have been processed.', 'All Caught Up!', 'done')}
+        </div>`;
       updateOverviewStats($('#sde_stats'), { all: r.counts?.all || 0, Pending: 0, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: [] });
       return;
     }
@@ -2015,7 +2046,7 @@ const VIEWS = {
         <div class="sde-esa-head">
           <div>
             <h2>Cancel Calls</h2>
-            <p class="sde-esa-sub">Review and manage cancellation requests submitted by ESAs.</p>
+            <p class="sde-esa-sub">Review and manage cancellation requests submitted by ESA.</p>
           </div>
           <span class="sde-summary-pill">${groups.size} ESA${groups.size === 1 ? '' : 's'} · <b>${totalPending}</b> Pending</span>
         </div>
@@ -2104,7 +2135,7 @@ const VIEWS = {
     if (!allowedDirTabs.includes(dirTab)) dirTab = 'companies_lcodes';
 
     const subTabs = [
-      ['companies_lcodes', `${ico('building', 15)} ESAs & L-Codes (${O.companies.length})`],
+      ['companies_lcodes', `${ico('building', 15)} ESA & L-Codes (${O.companies.length})`],
       ['mapping', `${ico('link', 15)} L-Code Mapping`],
       ...(me.role === 'admin' ? [['bulk_import', `${ico('upload', 15)} Bulk Import`]] : [])
     ];
@@ -2222,24 +2253,23 @@ const VIEWS = {
     ranked.forEach((x, idx) => {
       x.rank = idx + 1;
       x.prevTotal = prevMap.get(x.key) || 0;
-      x.sharePct = grandTotal ? Math.round((x.total / grandTotal) * 100) : 0;
       if (rankPeriod === 'all') {
         x.trendDir = 'flat';
-        x.trendLabel = `${x.sharePct}%`;
+        x.trendLabel = '';
       } else if (x.prevTotal === 0) {
         x.trendDir = 'up';
         x.trendLabel = 'New';
       } else {
-        const diffPct = Math.round(((x.total - x.prevTotal) / x.prevTotal) * 100);
-        if (diffPct > 0) {
+        const diff = x.total - x.prevTotal;
+        if (diff > 0) {
           x.trendDir = 'up';
-          x.trendLabel = `↑ +${diffPct}%`;
-        } else if (diffPct < 0) {
+          x.trendLabel = `↑ +${diff}`;
+        } else if (diff < 0) {
           x.trendDir = 'down';
-          x.trendLabel = `↓ ${diffPct}%`;
+          x.trendLabel = `↓ ${diff}`;
         } else {
           x.trendDir = 'flat';
-          x.trendLabel = '0%';
+          x.trendLabel = '0';
         }
       }
     });
@@ -2277,9 +2307,9 @@ const VIEWS = {
         <td><b>${x.total}</b></td>
         <td>${x.Approved}</td>
         <td>
-          <div class="rank-bar-wrap" title="${rankPeriod === 'all' ? `${x.total} of ${grandTotal} total requests (${x.sharePct}% share)` : `Current: ${x.total} · Previous period: ${x.prevTotal} (${x.sharePct}% share)`}">
+          <div class="rank-bar-wrap" title="${rankPeriod === 'all' ? `${x.total} of ${grandTotal} total requests` : `Current: ${x.total} · Previous period: ${x.prevTotal}`}">
             <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
-            <span class="rank-trend ${x.trendDir}">${esc(x.trendLabel || '—')}</span>
+            ${x.trendLabel ? `<span class="rank-trend ${x.trendDir}">${esc(x.trendLabel)}</span>` : ''}
           </div>
         </td>
       </tr>`;
@@ -2330,18 +2360,15 @@ const VIEWS = {
     const report = await call('api_report', {}) || { groups: [], trend: [] };
     const myCallsRep = await call('api_calls', { p_limit: 1, p_offset: 0 }) || { counts: { all: 0, Pending: 0, Approved: 0, Rejected: 0 }, total: 0 };
     const c = myCallsRep.counts || { all: 0, Pending: 0, Approved: 0, Rejected: 0 };
-    const resolved = (c.Approved || 0) + (c.Rejected || 0);
-    const appRate = resolved ? Math.round((c.Approved / resolved) * 100) : 0;
 
     $('#main').innerHTML = `
       <div class="nu card">
         <div class="row">
-          <h2>Analytics & Call Performance</h2>
-          <span class="mu small">Aggregated for all your selected ESAs</span>
+          <h2>Analytics</h2>
+          <span class="mu small">Aggregated for all your selected ESA</span>
         </div>
         <div class="grid" style="margin-bottom:18px">
           ${statCards(c, false)}
-          ${statCard('Rate', 'Approval Rate', `${appRate}%`, false)}
         </div>
 
         <h3 style="font-size:0.95rem;margin:18px 0 10px;color:var(--mu)">Last 14 Days Activity Trend</h3>
@@ -2362,7 +2389,7 @@ const VIEWS = {
     const drawBreakdown = () => {
       if (!$('#sde_breakdown')) return;
       if (!report.groups?.length) {
-        $('#sde_breakdown').innerHTML = empty('No calls found for selected ESAs.');
+        $('#sde_breakdown').innerHTML = empty('No calls found for selected ESA.');
         return;
       }
       const mergedMap = new Map();
@@ -2381,20 +2408,15 @@ const VIEWS = {
       });
       const mergedGroups = [...mergedMap.values()];
       $('#sde_breakdown').innerHTML = table(
-        ['ESA Name', 'L-Code', 'Total Calls', 'Pending', 'Approved', 'Rejected', 'Approval Rate'],
-        mergedGroups.map(g => {
-          const res = (g.Approved || 0) + (g.Rejected || 0);
-          const rate = res ? Math.round((g.Approved / res) * 100) + '%' : '—';
-          return `<tr>
+        ['ESA Name', 'L-Code', 'Total Calls', 'Pending', 'Approved', 'Rejected'],
+        mergedGroups.map(g => `<tr>
             <td><b>${esc(g.company)}</b></td>
             <td>${esc(g.lcode)}</td>
             <td><b>${g.total}</b></td>
             <td><span class="bd Pending">${g.Pending}</span></td>
             <td><span class="bd Approved">${g.Approved}</span></td>
             <td><span class="bd Rejected">${g.Rejected}</span></td>
-            <td><b>${rate}</b></td>
-          </tr>`;
-        }).join('')
+          </tr>`).join('')
       );
     };
     drawBreakdown();
@@ -2422,7 +2444,7 @@ const VIEWS = {
             <option value="Rejected">Rejected</option>
           </select></div>
           <div><label class="l" for="sx_co">ESA</label><select id="sx_co">
-            <option value="">All My ESAs</option>
+            <option value="">All My ESA</option>
             ${myCompanies.map(co => `<option value="${co.id}">${esc(co.name)}</option>`).join('')}
           </select></div>
           <div><label class="l" for="sx_q">Search Ticket / Mobile / Remarks / Customer</label><input id="sx_q" placeholder="Keywords or Ticket #"></div>
@@ -2462,7 +2484,7 @@ const VIEWS = {
         if ($('#sde_exp_pager_label')) $('#sde_exp_pager_label').textContent = '';
         return;
       }
-      const heads = ['S.No', 'Ticket Number', 'ESA Name', 'Customer Name', 'Mobile Number', 'Created Date', 'Submitted Date', 'Remarks', 'Status', 'SDE Response'];
+      const heads = ['S.No', 'Ticket Number', 'ESA Name', 'Customer Name', 'Mobile Number', 'Created Date', 'Submitted Date', 'Remarks', 'SDE Response', 'Status'];
       const offset = sdeExpPage * sdeExpSize;
       const bodyHtml = sdeExpRows.map((x, i) => `<tr>
         <td class="col-nowrap">${offset + i + 1}</td>
@@ -2473,8 +2495,8 @@ const VIEWS = {
         <td class="col-nowrap">${fd(x.created_date)}</td>
         <td class="col-nowrap">${ft(x.submitted_at)}</td>
         <td class="col-remarks">${esc(x.remarks)}</td>
+        <td class="col-response">${esc(x.response_remark || '—')}</td>
         <td class="col-nowrap">${badge(x)}</td>
-        <td class="col-nowrap">${esc(x.response_remark || '—')}</td>
       </tr>`).join('');
       preview.innerHTML = table(heads, bodyHtml);
       const totalPages = Math.max(1, Math.ceil(sdeExpTotal / sdeExpSize));
@@ -2564,15 +2586,15 @@ const VIEWS = {
     $('#main').innerHTML = `
       <div class="nu card">
         <div class="row">
-          <h2>My Selected ESAs & Assigned L-Codes</h2>
+          <h2>My Selected ESA & Assigned L-Codes</h2>
           <div class="acts">
-            <span class="chip">${myCompanies.length} of ${O.companies.length} ESAs Selected</span>
-            <button type="button" class="btn sm pri" data-act="open_select_companies">${ico('settings', 14)} Select / Modify ESAs</button>
+            <span class="chip">${myCompanies.length} of ${O.companies.length} ESA Selected</span>
+            <button type="button" class="btn sm pri" data-act="open_select_companies">${ico('settings', 14)} Select / Modify ESA</button>
           </div>
         </div>
-        <p class="mu small" style="margin-top:-6px">ESAs you monitor and handle cancel calls for. Click "Select / Modify ESAs" to change your selection.</p>
+        <p class="mu small" style="margin-top:-6px">ESA you monitor and handle cancel calls for. Click "Select / Modify ESA" to change your selection.</p>
         <div class="row" style="margin:16px 0 14px 0">
-          <input id="sde_co_q" placeholder="Filter selected ESAs or L-Codes…" style="max-width:320px">
+          <input id="sde_co_q" placeholder="Filter selected ESA or L-Codes…" style="max-width:320px">
         </div>
         <div id="sde_companies_list"></div>
       </div>
@@ -2589,8 +2611,8 @@ const VIEWS = {
 
       if (!filtered.length) {
         $('#sde_companies_list').innerHTML = myCompanies.length
-          ? empty('No matching ESAs or L-Codes found.')
-          : empty('You have not selected any ESAs yet. Click "Select / Modify ESAs" to choose ESAs.');
+          ? empty('No matching ESA or L-Codes found.')
+          : empty('You have not selected any ESA yet. Click "Select / Modify ESA" to choose ESA.');
         return;
       }
 
@@ -2632,7 +2654,7 @@ const VIEWS = {
         <form id="sde_profile_form" class="frm" style="align-items:flex-end">
           <div><label class="l" for="sde_uid">SDE ID</label><input id="sde_uid" value="${esc(me.user_id || me.name)}" readonly></div>
           <div><label class="l" for="sde_name">Full Name</label><input id="sde_name" value="${esc(me.full_name || (me.name !== me.user_id ? me.name : ''))}" placeholder="Enter your full name" maxlength="60"></div>
-          <div><label class="l">Selected ESAs</label><input value="${myCompanies.length} ESAs selected" readonly></div>
+          <div><label class="l">Selected ESA</label><input value="${myCompanies.length} ESA selected" readonly></div>
           <div><button class="btn pri" style="margin-bottom:0">Save Name</button></div>
         </form>
       </div>
@@ -2660,7 +2682,7 @@ const VIEWS = {
     `;
   },
   async companies() {
-    $('#main').innerHTML = `<div class="nu card"><div class="row"><h2>Select ESAs</h2><span class="chip" id="cnt"></span></div><input id="cq" placeholder="Search ESA…" aria-label="Search ESA"><div id="list"></div></div>`;
+    $('#main').innerHTML = `<div class="nu card"><div class="row"><h2>Select ESA</h2><span class="chip" id="cnt"></span></div><input id="cq" placeholder="Search ESA…" aria-label="Search ESA"><div id="list"></div></div>`;
     drawCompanies();
     if ($('#cq')) $('#cq').oninput = drawCompanies;
   },
@@ -2753,7 +2775,7 @@ const VIEWS = {
                   <th>Full Name</th>
                   <th>Login ID</th>
                   <th>Role</th>
-                  <th>Assigned ESAs</th>
+                  <th>Assigned ESA</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -2762,7 +2784,7 @@ const VIEWS = {
                 ${filteredStaff.length ? filteredStaff.map(s => {
           const statusBadge = s.active ? '<span class="bd Approved">Active</span>' : '<span class="bd Rejected">Inactive</span>';
           const roleBadge = `<span class="chip">${RN[s.role] || s.role}</span>`;
-          const assigned = s.role === 'sde' ? `${s.companies_count || 0} ESAs` : '<span class="mu">—</span>';
+          const assigned = s.role === 'sde' ? `${s.companies_count || 0} ESA` : '<span class="mu">—</span>';
           const actions = `
                     <div class="acts">
                       <button class="btn sm ${s.active ? 'ok' : 'no'}" data-act="staff_active" data-id="${s.id}" ${s.id === me.id ? 'disabled title="Cannot disable yourself"' : ''}>${s.active ? 'Active' : 'Inactive'}</button>
@@ -2796,7 +2818,7 @@ const VIEWS = {
             <div style="margin-bottom:14px">
               <label class="l">Target Audience</label>
               <div class="acts" style="gap:16px">
-                <label class="ck plain" style="margin:0"><input type="radio" name="target" value="all" checked> Everyone (All ESAs and Staff)</label>
+                <label class="ck plain" style="margin:0"><input type="radio" name="target" value="all" checked> Everyone (All ESA and Staff)</label>
                 <label class="ck plain" style="margin:0"><input type="radio" name="target" value="staff"> Staff Only (SDEs, BMs, Admins)</label>
                 <label class="ck plain" style="margin:0"><input type="radio" name="target" value="admin"> Super Admins Only</label>
               </div>
@@ -2971,7 +2993,7 @@ const VIEWS = {
         <div class="nu card">
           <div class="bm-toolbar">
             <div class="bm-breadcrumb">
-              <button type="button" class="btn sm" id="bm_back_esas">← Back to ${esc(sde.name)}'s ESAs</button>
+              <button type="button" class="btn sm" id="bm_back_esas">← Back to ${esc(sde.name)}'s ESA</button>
               <span>All SDEs › ${esc(sde.name)} › <b>${esc(esa.name)}</b></span>
             </div>
             <span class="chip">Read-Only View · ${esc(esa.lcodes.join(', ') || 'No L-Code')}</span>
@@ -3048,12 +3070,12 @@ const VIEWS = {
             </div>
             ${renderBmPerfBar(esa)}
             <div class="bm-entity-foot">
-              <span>${esa.total ? Math.round((esa.Approved / esa.total) * 100) : 0}% approved</span>
+              <span>${esa.Approved} approved · ${esa.Pending} pending</span>
               <strong>View Calls →</strong>
             </div>
           </button>`;
         }).join('')
-        : empty('No ESAs are mapped to this SDE.');
+        : empty('No ESA mapped to this SDE.');
 
       $('#main').innerHTML = `
         <div class="nu card">
@@ -3062,7 +3084,7 @@ const VIEWS = {
               <button type="button" class="btn sm" id="bm_back_sdes">← Back to All SDEs</button>
               <span>All SDEs › <b>${esc(sde.name)}</b></span>
             </div>
-            <span class="chip">${sde.esaCount} ESAs · ${sde.lcCount} L-Codes</span>
+            <span class="chip">${sde.esaCount} ESA · ${sde.lcCount} L-Codes</span>
           </div>
           ${dateControlsHtml}
           <div class="grid" style="margin-bottom:18px">
@@ -3071,7 +3093,7 @@ const VIEWS = {
             ${statCard('Approved', 'Approved Calls', sde.Approved)}
             ${statCard('Rejected', 'Rejected Calls', sde.Rejected)}
           </div>
-          <h3 style="font-size:0.95rem;margin:0 0 12px">Mapped ESAs (${sde.esas.length})</h3>
+          <h3 style="font-size:0.95rem;margin:0 0 12px">Mapped ESA (${sde.esas.length})</h3>
           <div class="bm-sde-grid">${esaCards}</div>
         </div>`;
 
@@ -3085,8 +3107,6 @@ const VIEWS = {
 
     // Level 1: Branch-Wide Dynamic SDE Dashboard
     const overall = summarize(allCalls);
-    const resolved = overall.Approved + overall.Rejected;
-    const closureRate = overall.total ? Math.round((resolved / overall.total) * 100) : 0;
 
     const realSdes = sdeNodes.filter(s => !s.isUnassigned);
     const maxSdeCalls = Math.max(0, ...sdeNodes.map(s => s.total));
@@ -3129,7 +3149,7 @@ const VIEWS = {
             <span class="bm-load-pill ${load.cls}"><i class="bm-load-dot"></i>${load.label}</span>
           </div>
           <div class="bm-meta-pills">
-            <span class="bm-mini-chip">${s.esaCount} ESAs</span>
+            <span class="bm-mini-chip">${s.esaCount} ESA</span>
             <span class="bm-mini-chip">${s.lcCount} L-Codes</span>
           </div>
           <div class="bm-counts-row">
@@ -3140,7 +3160,7 @@ const VIEWS = {
           </div>
           ${renderBmPerfBar(s)}
           <div class="bm-entity-foot">
-            <span>${s.total ? Math.round(((s.Approved + s.Rejected) / s.total) * 100) : 0}% resolved</span>
+            <span>${s.Approved + s.Rejected} resolved · ${s.Pending} pending</span>
             <strong>Drill Down →</strong>
           </div>
         </button>`;
@@ -3362,7 +3382,7 @@ const VIEWS = {
           <div><label class="l" for="bt_q">Search SDE, L-Code, ESA, Ticket #</label><input id="bt_q" value="${esc(bmTreeQ)}" placeholder="Search hierarchy…"></div>
           <div><label class="l" for="bt_sde">SDE</label><select id="bt_sde"><option value="">All SDEs</option>${options(sdeOpts, x => x.id, bmTreeSde, x => x.name || x.user_id)}</select></div>
           <div><label class="l" for="bt_lc">L-Code</label><select id="bt_lc"><option value="">All L-Codes</option>${options(lcOpts, x => x.id, bmTreeLc, x => x.lcode + ' · ' + x.company)}</select></div>
-          <div><label class="l" for="bt_co">ESA</label><select id="bt_co"><option value="">All ESAs</option>${options(coOpts, x => x.id, bmTreeCo, x => x.name)}</select></div>
+          <div><label class="l" for="bt_co">ESA</label><select id="bt_co"><option value="">All ESA</option>${options(coOpts, x => x.id, bmTreeCo, x => x.name)}</select></div>
           <div><label class="l" for="bt_st">Status</label><select id="bt_st"><option value="">All Statuses</option>${options(STATUS, x => x, bmTreeStatus, x => x)}</select></div>
           <div><label class="l" for="bt_per">Date Range</label><select id="bt_per">
             <option value="today" ${bmTreePeriod === 'today' ? 'selected' : ''}>Today</option>
@@ -3518,15 +3538,17 @@ function renderRankingCanvasPng(list, dateLabel, grandTotal) {
     ctx.font = '13px system-ui, -apple-system, sans-serif';
     ctx.fillText(String(x.Approved), 565, ry + 27);
 
-    // Trend pill bar + trend label
-    const bx = 655, by = ry + 18, bw = 112, bh = 10;
+    // Trend pill bar (+ optional trend label)
+    const bx = 655, by = ry + 18, bw = x.trendLabel ? 112 : 155, bh = 10;
     roundRect(bx, by, bw, bh, 5, '#eef2f6', null);
     const fillW = Math.max(10, Math.round((x.total / maxCalls) * bw));
     const barCol = x.rank === 1 ? '#f59e0b' : x.rank === 2 ? '#3b82f6' : x.rank === 3 ? '#f97316' : '#64748b';
     roundRect(bx, by, fillW, bh, 5, barCol, null);
-    ctx.fillStyle = x.trendDir === 'down' ? '#15803d' : x.trendDir === 'up' ? '#b91c1c' : '#475569';
-    ctx.font = 'bold 11.5px system-ui, -apple-system, sans-serif';
-    ctx.fillText(String(x.trendLabel || '—'), bx + bw + 8, ry + 27);
+    if (x.trendLabel) {
+      ctx.fillStyle = x.trendDir === 'down' ? '#15803d' : x.trendDir === 'up' ? '#b91c1c' : '#475569';
+      ctx.font = 'bold 11.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(x.trendLabel), bx + bw + 8, ry + 27);
+    }
   });
 
   // Warning box
@@ -3598,7 +3620,7 @@ function openRankingShareModal(ranked, dateLabel, grandTotal) {
         <td>
           <div class="rank-bar-wrap">
             <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barW}%;background:${barColor(x.rank)}"></div></div>
-            <span class="rank-trend ${x.trendDir || 'flat'}">${esc(x.trendLabel || '—')}</span>
+            ${x.trendLabel ? `<span class="rank-trend ${x.trendDir || 'flat'}">${esc(x.trendLabel)}</span>` : ''}
           </div>
         </td>
       </tr>`;
@@ -4621,7 +4643,7 @@ const ACTIONS = {
   detail,
   ov_list: kind => {
     const items = ovListCache[kind] || [];
-    const title = kind === 'pending' ? 'Pending Review' : 'Approved Calls';
+    const title = kind === 'pending' ? 'Pending Approval' : 'Approved Calls';
     const isSde = me?.role === 'sde';
     const body = items.length
       ? (isSde
@@ -4706,8 +4728,8 @@ const ACTIONS = {
   dir_tab: id => { dirTab = id; VIEWS.dir(); },
   open_select_companies: () => {
     modal(`
-      <h2>Select ESAs</h2>
-      <p class="mu small">Check the ESAs you want to monitor and manage cancel calls for.</p>
+      <h2>Select ESA</h2>
+      <p class="mu small">Check the ESA you want to monitor and manage cancel calls for.</p>
       <div class="row" style="margin:12px 0"><input id="cq" placeholder="Search ESA…" aria-label="Search ESA" style="width:100%"></div>
       <div id="cnt" class="chip" style="margin-bottom:12px"></div>
       <div id="list" style="max-height:360px;overflow-y:auto"></div>
@@ -5312,8 +5334,7 @@ document.addEventListener('submit', async e => {
       readFilters(); page = 0; path = [];
       await Promise.all([load(), drawTrend()]);
     } else if (form.id === 'profile') {
-      const v = id => $('#p_' + id).value;
-      const ok = await call('api_esa_profile', { p_lcode: v('lcode'), p_company: v('company') });
+      const ok = await call('api_esa_profile', { p_lcode: me.lcode, p_company: $('#p_company').value.trim() });
       if (ok) {
         me = await call('api_me') || me;
         shell(); await VIEWS.profile();
