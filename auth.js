@@ -16,7 +16,7 @@ const VIEWS = {
     'ESA Login',
     'Enter your L-Code to continue.',
     field('lcode', 'L-Code', 'required autocomplete="username" autocapitalize="characters" placeholder="e.g. L123"') + keepBox + '<button class="btn pri">Login</button>',
-    '<a href="register.html">New ESA? Register your L-Code</a>'
+    ''
   ],
   esa_register: () => [
     'ESA Registration',
@@ -96,7 +96,7 @@ function draw() {
           <h1>${title}</h1>
           <p class="mu">${sub}</p>
           <form>${form}</form>
-          <div class="links">${links}</div>
+          ${links ? `<div class="links">${links}</div>` : ''}
         </section>
       </div>
     </div>`;

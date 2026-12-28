@@ -2,7 +2,7 @@
 const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
-let me, O = {}, tab = '', F = {}, page = 0, rows = [], overviewRows = [], ovListCache = { pending: [], approved: [] }, ovPendingExpanded = false, ovLastData = null, picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '';
+let me, O = {}, tab = '', F = {}, page = 0, rows = [], overviewRows = [], ovListCache = { pending: [], approved: [] }, ovPendingExpanded = false, ovLastData = null, picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '', sdePrevPendingByCo = new Map(), sdeStatsReady = false;
 let bmAllRows = [], bmLastDashSig = '', bmLastTreeSig = '', bmDashPeriod = 'all', bmDashFrom = '', bmDashTo = '', bmDashSdeId = '', bmDashCoId = '', bmDashCallStatus = '', bmDashCallQ = '', bmDashCallPage = 0;
 let bmTreeQ = '', bmTreeSde = '', bmTreeLc = '', bmTreeCo = '', bmTreeStatus = '', bmTreePeriod = 'all', bmTreeFrom = '', bmTreeTo = '';
 const bmTreeOpenSdes = new Set(), bmTreeOpenLcs = new Set(), bmTreeOpenEsas = new Set(), bmTreeCallLimits = new Map();
@@ -438,12 +438,31 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
 
   const barsData = (trend7 && trend7.length ? trend7.slice(-7) : compute7DayTrendFromRows([]));
   const maxBar = Math.max(1, ...barsData.map(x => Number(x.n || 0)));
+  const todayIso = istDate();
+  const todayCount = Number(barsData.find(x => x.d === todayIso)?.n || 0);
 
-  const barsHtml = barsData.map(x => {
+  const barsHtml = barsData.map((x, idx) => {
     const n = Number(x.n || 0);
-    const h = n > 0 ? Math.max(12, Math.round((n / maxBar) * 42)) : 6;
-    return `<div class="ov-bar ${n > 0 ? 'has' : ''}" style="height:${h}px" title="${esc(fd(x.d))}: ${n} request${n === 1 ? '' : 's'}"></div>`;
+    const h = n > 0 ? Math.max(12, Math.round((n / maxBar) * 38)) : 6;
+    const isToday = x.d === todayIso;
+    const dayLbl = x.d ? new Date(x.d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'narrow' }) : '';
+    return `<div class="ov-bar-col" title="${esc(fd(x.d))}: ${n} request${n === 1 ? '' : 's'}">
+      <div class="ov-bar ${n > 0 ? 'has' : ''} ${isToday ? 'today' : ''}" style="--h:${h}px;--d:${idx * 45}ms;height:${h}px"></div>
+      <span class="ov-bar-lbl ${isToday ? 'today' : ''}">${dayLbl}</span>
+    </div>`;
   }).join('');
+
+  const safeTotal = Math.max(1, total);
+  const pctApp = Math.round((approved / safeTotal) * 100);
+  const pctPen = Math.round((pending / safeTotal) * 100);
+  const pctRej = Math.max(0, 100 - pctApp - pctPen);
+  const splitBarHtml = total > 0
+    ? `<div class="ov-split" title="Approved ${approved} · Pending ${pending} · Rejected ${rejected}">
+        ${approved ? `<i class="ok" style="width:${pctApp}%"></i>` : ''}
+        ${pending ? `<i class="wn" style="width:${pctPen}%"></i>` : ''}
+        ${rejected ? `<i class="er" style="width:${pctRej}%"></i>` : ''}
+      </div>`
+    : '';
 
   const buildStrip = (item, kind, layerCls) => {
     const isAmber = kind === 'pending';
@@ -513,11 +532,13 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
     : ['Total Requests', 'Pending Approval', 'Approved', 'Rejected'];
 
   return `
-    <div class="ov-card">
+    <div class="ov-card ov-total">
       <div class="ov-head">
         <span class="ov-kicker"><span class="ov-dot"></span>Total Calls</span>
+        <span class="ov-7d-pill">Today · <b>${todayCount}</b></span>
       </div>
       <div class="ov-bars">${barsHtml}</div>
+      ${splitBarHtml}
       <div class="ov-foot">
         <div class="ov-title">${ovTitles[0]}</div>
         <div class="ov-val">${total}</div>
@@ -525,7 +546,7 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
       </div>
     </div>
 
-    <div class="ov-card ${pendingItems?.length ? 'clickable-card' : ''}" ${pendingItems?.length ? 'data-act="ov_list" data-id="pending" title="Click to view all pending requests"' : ''}>
+    <div class="ov-card ${pendingItems?.length ? 'clickable-card' : ''}" id="ov_pending_card" ${pendingItems?.length ? 'data-act="ov_list" data-id="pending" title="Click to view all pending requests"' : ''}>
       <div class="ov-head">
         <span class="ov-kicker">${role === 'sde' ? 'Pending ESA' : 'Pending Cancels'}</span>
       </div>
@@ -537,7 +558,7 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
       </div>
     </div>
 
-    <div class="ov-card ${approvedItems?.length ? 'clickable-card' : ''}" ${approvedItems?.length ? 'data-act="ov_list" data-id="approved" title="Click to view all approved calls"' : ''}>
+    <div class="ov-card ${approvedItems?.length ? 'clickable-card' : ''}" id="ov_approved_card" ${approvedItems?.length ? 'data-act="ov_list" data-id="approved" title="Click to view all approved calls"' : ''}>
       <div class="ov-head">
         <span class="ov-kicker">Approved Calls</span>
       </div>
@@ -600,8 +621,25 @@ async function updateOverviewStats(el, counts, { role, preloadedRows = null, cli
   ovListCache = { pending: pendingItems, approved: approvedItems };
   const trend7 = rep?.trend?.length ? rep.trend.slice(-7) : compute7DayTrendFromRows([...pRows, ...aRows]);
 
+  const prevEsaApproved = (role === 'esa' && ovLastData?.role === 'esa' && $('#ov_pending_card') && $('#ov_approved_card'))
+    ? ovLastData
+    : null;
+  if (prevEsaApproved) {
+    const prevAppIds = new Set((prevEsaApproved.approvedItems || []).map(x => x.id));
+    const newlyApproved = aRows.filter(x => !prevAppIds.has(x.id));
+    const delta = Math.max(
+      newlyApproved.length,
+      (Number(counts?.Approved || 0) - Number(prevEsaApproved.counts?.Approved || 0))
+    );
+    if (delta > 0) {
+      await flyPendingToApproved(delta, newlyApproved.map(x => x.ticket_no));
+      if (v !== view || !document.body.contains(el)) return;
+    }
+  }
+
   ovLastData = { counts, trend7, pendingItems, approvedItems, role };
   el.innerHTML = renderOverviewCards(ovLastData);
+  startPendingStackLoop();
 }
 
 /* Reload the current list (after paging, filtering or new data) */
@@ -662,7 +700,7 @@ const LISTS = {
   records: () => {
     const canCrud = me?.role === 'admin' || me?.role === 'bm';
     const heads = ['Ticket', 'Customer', 'Mobile', 'Created', 'ESA', 'L-Code', 'SDE', 'Status', 'Remarks', ...(canCrud ? ['Actions'] : [])];
-    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${esc(x.mobile_no || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.68rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td>${x.sde_deleted ? '<span class="chip" style="font-size:0.68rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td class="col-remarks">${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
+    return table(heads, rows.map(x => `<tr class="cl" tabindex="0" data-act="detail" data-id="${x.id}"><td>${esc(x.ticket_no)}</td><td>${esc(x.customer_name || '—')}</td><td>${esc(x.mobile_no || '—')}</td><td>${fd(x.created_date)}</td><td>${esc(x.company)}${x.account_deleted ? ' <span class="chip" style="font-size:0.68rem;color:var(--er)">Deleted Account</span>' : ''}</td><td>${esc(x.lcode)}</td><td title="${esc(x.sde_deleted ? 'SDE Gone' : (x.sde || ''))}">${x.sde_deleted ? '<span class="chip" style="font-size:0.68rem;color:var(--er)">SDE Gone</span>' : esc(x.sde || '—')}</td><td>${badge(x)}</td><td class="col-remarks" data-tip="${esc(x.remarks)}">${esc(x.remarks)}</td>${canCrud ? `<td class="acts">${btn('call_edit', 'Edit', x.id)} ${btn('call_delete', 'Delete', x.id, 'no')}</td>` : ''}</tr>`).join(''));
   }
 };
 function detail(id) {
@@ -913,6 +951,7 @@ async function submitBulkImport() {
     remarks: r.remarks
   }));
 
+  const btnRect = btn?.getBoundingClientRect();
   const result = { total: payload.length, inserted: 0, duplicates: 0, failed: 0, dup_tickets: [] };
   for (let n = 0; n < payload.length; n += 500) {
     const r = await call('api_bulk_submit', { p_calls: payload.slice(n, n + 500) });
@@ -922,6 +961,17 @@ async function submitBulkImport() {
   }
 
   $('.ov')?.remove();
+  if (result.inserted > 0 && tab === 'home' && $('#ov_pending_card')) {
+    const dupSet = new Set((result.dup_tickets || []).map(t => String(t).toUpperCase()));
+    const insertedLabels = payload
+      .filter(p => !dupSet.has(String(p.ticket).toUpperCase()))
+      .slice(0, result.inserted)
+      .map(p => p.ticket);
+    await flyCallsToPending(btnRect || $('[data-act="bulk_import"]'), result.inserted, insertedLabels);
+    const res = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
+    if (res && $('#stats')) await updateOverviewStats($('#stats'), res.counts, { role: 'esa', clickableRejected: true });
+  }
+
   modal(`
     <h2>Import Summary</h2>
     <div class="summary-bar" style="flex-direction:column;gap:8px">
@@ -933,7 +983,8 @@ async function submitBulkImport() {
     </div>
   `);
 
-  if (tab !== 'mycalls') await go('mycalls'); else await load();
+  if (tab !== 'home' && tab !== 'mycalls') await go('mycalls');
+  else if (tab === 'mycalls') await load();
 }
 
 /* ---------- ESA export modal with filters ---------- */
@@ -1965,6 +2016,9 @@ const VIEWS = {
   async calls() {
     // Company-grouped card view for SDE — only companies with pending calls are shown
     if (me.role === 'sde') {
+      sdeActiveCompany = '';
+      sdePrevPendingByCo = new Map();
+      sdeStatsReady = false;
       await VIEWS._sdeCallsGrouped();
       return;
     }
@@ -1974,20 +2028,30 @@ const VIEWS = {
     await load();
   },
 
+  /* ── SDE: ensure top #sde_stats + central #sde_calls_panel shell ──────── */
+  _ensureSdeCallsShell() {
+    if (!$('#sde_stats') || !$('#sde_calls_panel')) {
+      $('#main').innerHTML = `
+        <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
+          ${renderOverviewSkeleton()}
+        </div>
+        <div class="nu card sde-esa-panel" id="sde_calls_panel" style="margin-bottom:16px"></div>`;
+    }
+  },
+
   /* ── SDE: company card overview (pending-only) ─────────────────────────── */
-  async _sdeCallsGrouped() {
+  async _sdeCallsGrouped({ skipFly = false } = {}) {
     const v = view;
-    // Fetch pending calls for all my companies (large limit, only Pending)
     const r = await call('api_calls', { f: { status: 'Pending' }, p_limit: 500, p_offset: 0 });
     if (!r || v !== view) return;
 
-    // Group by company name
-    const groups = new Map(); // company -> { name, count, latest }
+    const groups = new Map(); // company -> { name, count, latest, tickets }
     (r.rows || []).forEach(x => {
       const key = x.company || '—';
-      if (!groups.has(key)) groups.set(key, { name: key, count: 0, latest: null });
+      if (!groups.has(key)) groups.set(key, { name: key, count: 0, latest: null, tickets: [] });
       const g = groups.get(key);
       g.count++;
+      g.tickets.push(x.ticket_no);
       const ts = new Date(x.submitted_at);
       if (!g.latest || ts > g.latest) g.latest = ts;
     });
@@ -2002,24 +2066,34 @@ const VIEWS = {
     };
 
     const totalPending = r.counts?.Pending || [...groups.values()].reduce((s, g) => s + g.count, 0);
+    const countsObj = { all: r.counts?.all || 0, Pending: totalPending, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 };
+
+    this._ensureSdeCallsShell();
+    const panel = $('#sde_calls_panel');
+
+    // Animate out any ESA cards that dropped to 0 pending calls
+    const leavingCards = [...panel.querySelectorAll('.sde-co-card[data-sde-co]')].filter(el => !groups.has(el.dataset.sdeCo));
+    if (leavingCards.length) {
+      leavingCards.forEach(el => el.classList.add('sde-card-leaving'));
+      await new Promise(res => setTimeout(res, 340));
+      if (v !== view) return;
+    }
 
     if (!groups.size) {
-      $('#main').innerHTML = `
-        <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
-          ${renderOverviewSkeleton()}
+      panel.innerHTML = `
+        <div class="sde-esa-head sde-panel-in">
+          <div><h2>Cancel Calls</h2></div>
         </div>
-        <div class="nu card">
-          <div class="row"><h2>Cancel Calls</h2></div>
-          ${empty('No pending calls at the moment. All calls have been processed.', 'All Caught Up!', 'done')}
-        </div>`;
-      updateOverviewStats($('#sde_stats'), { all: r.counts?.all || 0, Pending: 0, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: [] });
+        ${empty('No pending calls at the moment. All calls have been processed.', 'All Caught Up!', 'done')}`;
+      sdePrevPendingByCo = new Map();
+      await updateOverviewStats($('#sde_stats'), countsObj, { role: 'sde', preloadedRows: [] });
+      sdeStatsReady = true;
       return;
     }
 
     const sorted = [...groups.values()].sort((a, b) => b.latest - a.latest);
-
-    const cards = sorted.map(g => `
-      <div class="sde-co-card" data-act="sde_co_drilldown" data-id="${esc(g.name)}" role="button" tabindex="0">
+    const cards = sorted.map((g, idx) => `
+      <div class="sde-co-card c-${idx % 4}" data-sde-co="${esc(g.name)}" data-act="sde_co_drilldown" data-id="${esc(g.name)}" role="button" tabindex="0">
         <div class="sde-co-body">
           <div class="sde-co-lead">
             <span class="sde-co-icon">${ico('building', 18)}</span>
@@ -2034,44 +2108,71 @@ const VIEWS = {
           </div>
         </div>
         <div class="sde-co-foot">
+          <span class="sde-co-tk" title="${esc(g.tickets.join(', '))}">${esc(g.tickets[0] || '')}${g.count > 1 ? ` <em>+${g.count - 1}</em>` : ''}</span>
           <span class="sde-review-btn">Review Calls <i class="arrow">→</i></span>
         </div>
       </div>`).join('');
 
-    $('#main').innerHTML = `
-      <div id="sde_stats" class="grid ov-grid" style="margin-bottom:16px">
-        ${renderOverviewSkeleton()}
-      </div>
-      <div class="nu card sde-esa-panel" style="margin-bottom:16px">
-        <div class="sde-esa-head">
-          <div>
-            <h2>Cancel Calls</h2>
-            <p class="sde-esa-sub">Review and manage cancellation requests submitted by ESA.</p>
-          </div>
-          <span class="sde-summary-pill">${groups.size} ESA${groups.size === 1 ? '' : 's'} · <b>${totalPending}</b> Pending</span>
+    panel.innerHTML = `
+      <div class="sde-esa-head sde-panel-in">
+        <div>
+          <h2>Cancel Calls</h2>
+          <p class="sde-esa-sub">Review and manage cancellation requests submitted by ESA.</p>
         </div>
-        <div class="sde-co-grid">${cards}</div>
-      </div>`;
-    updateOverviewStats($('#sde_stats'), { all: r.counts?.all || 0, Pending: totalPending, Approved: r.counts?.Approved || 0, Rejected: r.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: r.rows || [] });
+        <span class="sde-summary-pill">${groups.size} ESA${groups.size === 1 ? '' : 's'} · <b>${totalPending}</b> Pending</span>
+      </div>
+      <div class="sde-co-grid sde-panel-in">${cards}</div>`;
+
+    // Determine newly arrived / initial pending counts per ESA to fly into Pending ESA card
+    const flyTasks = [];
+    if (!skipFly) {
+      sorted.forEach(g => {
+        const prev = sdePrevPendingByCo.get(g.name) || 0;
+        const delta = g.count - prev;
+        if (delta > 0) {
+          flyTasks.push({ name: g.name, count: delta, labels: g.tickets.slice(0, delta) });
+        }
+      });
+    }
+
+    if (!sdeStatsReady) {
+      const initCounts = flyTasks.length ? { ...countsObj, Pending: 0 } : countsObj;
+      await updateOverviewStats($('#sde_stats'), initCounts, { role: 'sde', preloadedRows: flyTasks.length ? [] : (r.rows || []) });
+      sdeStatsReady = true;
+    }
+
+    if (flyTasks.length && $('#ov_pending_card')) {
+      await Promise.all(flyTasks.map(ft => {
+        const cardEl = panel.querySelector(`.sde-co-card[data-sde-co="${CSS.escape(ft.name)}"]`);
+        return cardEl ? flyCallsToPending(cardEl, ft.count, ft.labels) : Promise.resolve();
+      }));
+      if (v !== view) return;
+    }
+
+    sdePrevPendingByCo = new Map(sorted.map(g => [g.name, g.count]));
+    await updateOverviewStats($('#sde_stats'), countsObj, { role: 'sde', preloadedRows: r.rows || [] });
   },
 
-  /* ── SDE: drilldown – one company's pending calls ──────────────────────── */
-  async _sdeCallsDrilldown(companyName) {
+  /* ── SDE: drilldown – one company's pending calls inside #sde_calls_panel ─ */
+  async _sdeCallsDrilldown(companyName, { refreshStats = false } = {}) {
     sdeActiveCompany = companyName;
     const v = view;
+    this._ensureSdeCallsShell();
     const r = await call('api_calls', { f: { status: 'Pending', q: companyName }, p_limit: 100, p_offset: 0 });
     if (!r || v !== view) return;
 
-    // Filter strictly to this ESA (q may match other fields)
     const compRows = (r.rows || []).filter(x => x.company === companyName);
     rows = compRows; // keep global rows for approve/reject
     const pendingRows = compRows.filter(x => x.status === 'Pending');
     picked = new Set([...picked].filter(id => pendingRows.some(x => x.id === id)));
     const allPicked = pendingRows.length > 0 && pendingRows.every(x => picked.has(x.id));
 
+    const panel = $('#sde_calls_panel');
+    if (!panel) return;
+
     const callCards = compRows.length
       ? compRows.map(x => `
-          <div class="sde-drill-card ${picked.has(x.id) ? 'selected' : ''}">
+          <div class="sde-drill-card ${picked.has(x.id) ? 'selected' : ''}" data-call-id="${x.id}">
             <div class="sde-drill-top">
               <label class="sde-pick-lbl">
                 ${x.status === 'Pending' ? `<input type="checkbox" data-pick="${x.id}" ${picked.has(x.id) ? 'checked' : ''} aria-label="Select ${esc(x.ticket_no)}">` : ''}
@@ -2083,17 +2184,17 @@ const VIEWS = {
               <div class="sde-kv-item"><span>Customer</span><b>${esc(x.customer_name || '—')}</b></div>
               <div class="sde-kv-item"><span>Mobile</span><b>${esc(x.mobile_no || '—')}</b></div>
               <div class="sde-kv-item"><span>Created Date</span><b>${fd(x.created_date)}</b></div>
-              <div class="sde-kv-item full"><span>Submitted</span><b>${ft(x.submitted_at)} · ${age(x)}</b></div>
+              <div class="sde-kv-item"><span>Submitted</span><b>${ft(x.submitted_at)} · ${age(x)}</b></div>
               <div class="sde-kv-item full remark"><span>ESA Remarks</span><b>${esc(x.remarks)}</b></div>
               ${x.response_remark ? `<div class="sde-kv-item full"><span>Response</span><b>${esc(x.response_remark)}</b></div>` : ''}
             </div>
             ${x.status === 'Pending' ? `<div class="sde-drill-actions">${btn('approve', `${ico('check', 13)} Approve`, x.id, 'ok')} ${btn('reject', `${ico('x', 13)} Reject`, x.id, 'no')}</div>` : ''}
           </div>`)
         .join('')
-      : `<div class="nu card"><p class="mu">${ico('check_circle', 16)} No pending calls for this ESA.</p></div>`;
+      : empty('No pending calls for this ESA.', 'All Caught Up!', 'done');
 
-    $('#main').innerHTML = `
-      <div class="nu card sde-drill-head" style="margin-bottom:14px">
+    panel.innerHTML = `
+      <div class="sde-drill-head sde-panel-in" style="margin-bottom:14px">
         <div class="sde-drill-head-row">
           <div class="sde-drill-title">
             <button type="button" class="btn sm" data-act="sde_co_back">← Back</button>
@@ -2107,8 +2208,20 @@ const VIEWS = {
         </div>
         <div class="row" id="bulk" style="margin-top:10px;gap:8px;flex-wrap:wrap"></div>
       </div>
-      <div id="sde_drill_list" class="sde-drill-grid">${callCards}</div>`;
+      <div id="sde_drill_list" class="sde-drill-grid sde-panel-in">${callCards}</div>`;
     drawBulk();
+
+    if (refreshStats && $('#sde_stats')) {
+      const allPending = await call('api_calls', { f: { status: 'Pending' }, p_limit: 500, p_offset: 0 }, true);
+      if (allPending && v === view && $('#sde_stats')) {
+        const pRows = allPending.rows || [];
+        const totalPending = allPending.counts?.Pending ?? pRows.length;
+        const m = new Map();
+        pRows.forEach(x => { const k = x.company || '—'; m.set(k, (m.get(k) || 0) + 1); });
+        sdePrevPendingByCo = m;
+        await updateOverviewStats($('#sde_stats'), { all: allPending.counts?.all || 0, Pending: totalPending, Approved: allPending.counts?.Approved || 0, Rejected: allPending.counts?.Rejected || 0 }, { role: 'sde', preloadedRows: pRows });
+      }
+    }
   },
   async records() {
     if (me.role === 'bm' && !hasPerm('calls.view')) {
@@ -2119,7 +2232,7 @@ const VIEWS = {
     const canExport = me.role !== 'bm' || hasPerm('calls.export');
     $('#main').innerHTML = filterCard()
       + (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
-      + `<div class="nu card"><div class="row"><h2>Cancel Call Records</h2><div>${btn('export', canExport ? 'Export CSV' : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? 'Export Excel' : `${ico('lock', 13)} Export Excel`, 'xlsx')}</div></div><div id="list"></div></div>`;
+      + `<div class="nu card records-card"><div class="row"><h2>Cancel Call Records</h2><div class="acts">${btn('export', canExport ? `${ico('file', 14)} Export CSV` : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? `${ico('spreadsheet', 14)} Export Excel` : `${ico('lock', 13)} Export Excel`, 'xlsx', canExport ? 'pri' : '')}</div></div><div id="list"></div></div>`;
     await Promise.all(canReport ? [load(), drawTrend()] : [load()]);
   },
   async dir() {
@@ -2357,9 +2470,13 @@ const VIEWS = {
   },
   async sde_analytics() {
     if (me.role !== 'sde') return;
+    const v = view;
     const report = await call('api_report', {}) || { groups: [], trend: [] };
     const myCallsRep = await call('api_calls', { p_limit: 1, p_offset: 0 }) || { counts: { all: 0, Pending: 0, Approved: 0, Rejected: 0 }, total: 0 };
+    if (v !== view) return;
     const c = myCallsRep.counts || { all: 0, Pending: 0, Approved: 0, Rejected: 0 };
+    let selectedDay = null;
+    let reqSeq = 0;
 
     $('#main').innerHTML = `
       <div class="nu card">
@@ -2367,11 +2484,14 @@ const VIEWS = {
           <h2>Analytics</h2>
           <span class="mu small">Aggregated for all your selected ESA</span>
         </div>
-        <div class="grid" style="margin-bottom:18px">
+        <div class="grid" id="sde_stats" style="margin-bottom:18px">
           ${statCards(c, false)}
         </div>
 
-        <h3 style="font-size:0.95rem;margin:18px 0 10px;color:var(--mu)">Last 14 Days Activity Trend</h3>
+        <div class="row" style="margin:18px 0 10px">
+          <h3 style="font-size:0.95rem;margin:0;color:var(--mu)">Last 14 Days Activity Trend</h3>
+          <button type="button" id="sde_trend_filter" class="chip" style="display:none;cursor:pointer;border:1px solid var(--bd)" title="Click to clear date filter"></button>
+        </div>
         <div id="sde_trend" class="chart" style="margin-bottom:20px"></div>
 
         <h3 style="font-size:0.95rem;margin:18px 0 10px;color:var(--mu)">Breakdown by ESA & L-Code</h3>
@@ -2379,21 +2499,18 @@ const VIEWS = {
       </div>
     `;
 
-    if ($('#sde_trend') && report.trend?.length) {
-      const max = Math.max(1, ...report.trend.map(x => x.n));
-      $('#sde_trend').innerHTML = report.trend.map(x => `<div title="${fd(x.d)}: ${x.n}">${x.n || ''}<i style="height:${x.n / max * 70}%"></i><small>${x.d.slice(8)}/${x.d.slice(5, 7)}</small></div>`).join('');
-    } else if ($('#sde_trend')) {
-      $('#sde_trend').innerHTML = empty('No activity recorded in the last 14 days.');
-    }
+    const drawStats = countsObj => {
+      if ($('#sde_stats')) $('#sde_stats').innerHTML = statCards(countsObj || { all: 0, Pending: 0, Approved: 0, Rejected: 0 }, false);
+    };
 
-    const drawBreakdown = () => {
+    const drawBreakdown = groupsList => {
       if (!$('#sde_breakdown')) return;
-      if (!report.groups?.length) {
-        $('#sde_breakdown').innerHTML = empty('No calls found for selected ESA.');
+      if (!groupsList?.length) {
+        $('#sde_breakdown').innerHTML = empty(selectedDay ? `No calls found for ${fd(selectedDay)}.` : 'No calls found for selected ESA.');
         return;
       }
       const mergedMap = new Map();
-      report.groups.forEach(g => {
+      groupsList.forEach(g => {
         const company = String(g.company || '—').trim();
         const lcode = String(g.lcode || '—').trim();
         const key = `${company.toLowerCase()}||${lcode.toLowerCase()}`;
@@ -2419,7 +2536,72 @@ const VIEWS = {
           </tr>`).join('')
       );
     };
-    drawBreakdown();
+
+    const updateTrendUI = () => {
+      const chart = $('#sde_trend');
+      if (chart) {
+        chart.classList.toggle('has-active', !!selectedDay);
+        chart.querySelectorAll('[data-date]').forEach(el => {
+          const on = el.dataset.date === selectedDay;
+          el.classList.toggle('on', on);
+          el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      const chip = $('#sde_trend_filter');
+      if (chip) {
+        if (selectedDay) {
+          chip.style.display = 'inline-flex';
+          chip.textContent = `${fd(selectedDay)} ✕`;
+        } else {
+          chip.style.display = 'none';
+          chip.textContent = '';
+        }
+      }
+    };
+
+    const applyTrendFilter = async dateStr => {
+      selectedDay = selectedDay === dateStr ? null : dateStr;
+      updateTrendUI();
+      if (!selectedDay) {
+        reqSeq++;
+        drawStats(c);
+        drawBreakdown(report.groups || []);
+        return;
+      }
+      const mySeq = ++reqSeq;
+      if ($('#sde_breakdown')) $('#sde_breakdown').innerHTML = `<p class="mu" style="padding:12px 0">Loading ${fd(selectedDay)}…</p>`;
+      const f = { sub_from: selectedDay, sub_to: selectedDay };
+      const [dayRep, dayCalls] = await Promise.all([
+        call('api_report', { f }, true),
+        call('api_calls', { f, p_limit: 1, p_offset: 0 }, true)
+      ]);
+      if (mySeq !== reqSeq || v !== view || !$('#sde_breakdown')) return;
+      drawStats(dayCalls?.counts || { all: 0, Pending: 0, Approved: 0, Rejected: 0 });
+      drawBreakdown(dayRep?.groups || []);
+    };
+
+    if ($('#sde_trend') && report.trend?.length) {
+      const max = Math.max(1, ...report.trend.map(x => x.n));
+      $('#sde_trend').innerHTML = report.trend.map(x => `<div data-date="${esc(x.d)}" role="button" tabindex="0" aria-pressed="false" title="${fd(x.d)}: ${x.n} (click to filter)">${x.n || ''}<i style="height:${x.n / max * 70}%"></i><small>${x.d.slice(8)}/${x.d.slice(5, 7)}</small></div>`).join('');
+      $('#sde_trend').onclick = e => {
+        const bar = e.target.closest('[data-date]');
+        if (bar) applyTrendFilter(bar.dataset.date);
+      };
+      $('#sde_trend').onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const bar = e.target.closest('[data-date]');
+          if (bar) { e.preventDefault(); applyTrendFilter(bar.dataset.date); }
+        }
+      };
+    } else if ($('#sde_trend')) {
+      $('#sde_trend').innerHTML = empty('No activity recorded in the last 14 days.');
+    }
+
+    $('#sde_trend_filter')?.addEventListener('click', () => {
+      if (selectedDay) applyTrendFilter(selectedDay);
+    });
+
+    drawBreakdown(report.groups || []);
   },
   async sde_export() {
     if (me.role !== 'sde') return;
@@ -2430,11 +2612,11 @@ const VIEWS = {
 
     $('#main').innerHTML = `
       <div class="nu card">
-        <div class="row">
+        <div class="row" style="margin-bottom:14px">
           <h2>Export Cancel Calls</h2>
-          <span class="mu small">Preview matching records before downloading</span>
+          <span class="mu small sde-exp-count">Matching Records: <b id="sde_exp_count">Loading…</b></span>
         </div>
-        <div class="frm" style="margin-bottom:12px">
+        <div class="frm" style="margin-bottom:0">
           <div><label class="l" for="sx_from">From Date</label><input type="date" id="sx_from"></div>
           <div><label class="l" for="sx_to">To Date</label><input type="date" id="sx_to"></div>
           <div><label class="l" for="sx_status">Status</label><select id="sx_status">
@@ -2451,11 +2633,10 @@ const VIEWS = {
           <div><label class="l" for="sx_pgsize">Records Per Page</label><select id="sx_pgsize">
             <option value="25">25</option><option value="50">50</option><option value="100">100</option>
           </select></div>
-        </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:4px">
-          <button type="button" class="btn sm pri" id="sx_export_btn">${ico('download', 14)} Export</button>
-          <button type="button" class="btn sm" id="sx_clear_btn">✕ Clear Filters</button>
-          <span class="mu small" style="align-self:center">Matching Records: <b id="sde_exp_count">Loading…</b></span>
+          <div class="sde-exp-inline-acts">
+            <button type="button" class="btn sm pri" id="sx_export_btn">${ico('download', 14)} Export</button>
+            <button type="button" class="btn sm" id="sx_clear_btn">✕ Clear Filters</button>
+          </div>
         </div>
       </div>
       <div class="nu card exp-preview-card" id="sde_exp_preview_card">
@@ -2489,13 +2670,13 @@ const VIEWS = {
       const bodyHtml = sdeExpRows.map((x, i) => `<tr>
         <td class="col-nowrap">${offset + i + 1}</td>
         <td class="col-ticket">${esc(x.ticket_no)}</td>
-        <td class="col-nowrap">${esc(x.company)}${x.account_deleted ? ' <em class="mu">(Deleted)</em>' : ''}</td>
-        <td class="col-nowrap">${esc(x.customer_name || '—')}</td>
+        <td class="col-wrap">${esc(x.company)}${x.account_deleted ? ' <em class="mu">(Deleted)</em>' : ''}</td>
+        <td class="col-wrap">${esc(x.customer_name || '—')}</td>
         <td class="col-nowrap">${esc(x.mobile_no || '—')}</td>
         <td class="col-nowrap">${fd(x.created_date)}</td>
         <td class="col-nowrap">${ft(x.submitted_at)}</td>
-        <td class="col-remarks">${esc(x.remarks)}</td>
-        <td class="col-response">${esc(x.response_remark || '—')}</td>
+        <td class="col-remarks" data-tip="${esc(x.remarks)}">${esc(x.remarks)}</td>
+        <td class="col-response" title="${esc(x.response_remark || '')}">${esc(x.response_remark || '—')}</td>
         <td class="col-nowrap">${badge(x)}</td>
       </tr>`).join('');
       preview.innerHTML = table(heads, bodyHtml);
@@ -4300,11 +4481,26 @@ async function respond(ids, approve) {
     toast(r.done ? `${r.done} updated and ESA notified` : 'Already handled or withdrawn', !r.done);
     picked.clear();
     drawBulk();
-    // SDE drilldown: after approve/reject, re-render the drilldown (or grouped if none left)
+    // SDE drilldown: animate leaving cards + Pending ESA -> Approved Calls fly animation
     if (tab === 'calls' && me?.role === 'sde' && $('#sde_drill_list')) {
+      const approvedTickets = cleanIds.map(id => rows.find(x => x.id === id)?.ticket_no).filter(Boolean);
+      const leaving = cleanIds.map(id => $(`.sde-drill-card[data-call-id="${id}"]`)).filter(Boolean);
+      leaving.forEach(el => el.classList.add('sde-card-leaving'));
+
+      if (approve && r.done > 0 && $('#ov_pending_card') && $('#ov_approved_card')) {
+        await flyPendingToApproved(r.done, approvedTickets);
+      } else if (leaving.length) {
+        await new Promise(res => setTimeout(res, 340));
+      }
+
+      const remaining = rows.filter(x => !cleanIds.includes(x.id));
       const companyName = sdeActiveCompany || null;
-      if (companyName) await VIEWS._sdeCallsDrilldown(companyName);
-      else await VIEWS._sdeCallsGrouped();
+      if (companyName && remaining.length > 0) {
+        await VIEWS._sdeCallsDrilldown(companyName, { refreshStats: true });
+      } else {
+        sdeActiveCompany = '';
+        await VIEWS._sdeCallsGrouped({ skipFly: true });
+      }
     } else {
       load();
     }
@@ -4350,7 +4546,7 @@ async function refreshCalls() {
     const res = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
     if (res && $('#stats')) await updateOverviewStats($('#stats'), res.counts, { role: 'esa', clickableRejected: true });
   } else if (tab === 'calls' && me?.role === 'sde') {
-    if ($('#sde_drill_list') && sdeActiveCompany) await VIEWS._sdeCallsDrilldown(sdeActiveCompany);
+    if ($('#sde_drill_list') && sdeActiveCompany) await VIEWS._sdeCallsDrilldown(sdeActiveCompany, { refreshStats: true });
     else await VIEWS._sdeCallsGrouped();
   } else if (tab === 'bm_dashboard' && me?.role === 'bm') {
     await VIEWS.bm_dashboard({ silent: true });
@@ -4724,7 +4920,7 @@ const ACTIONS = {
   sde_exp_xlsx: () => doSdeExport('xlsx'),
   sde_exp_csv: () => doSdeExport('csv'),
   sde_co_drilldown: id => { VIEWS._sdeCallsDrilldown(id); },
-  sde_co_back: () => { sdeActiveCompany = ''; VIEWS._sdeCallsGrouped(); },
+  sde_co_back: () => { sdeActiveCompany = ''; VIEWS._sdeCallsGrouped({ skipFly: true }); },
   dir_tab: id => { dirTab = id; VIEWS.dir(); },
   open_select_companies: () => {
     modal(`
@@ -5309,6 +5505,7 @@ document.addEventListener('submit', async e => {
   button.disabled = true;
   try {
     if (form.id === 'newcall') {
+      const btnRect = button.getBoundingClientRect();
       const ticket = $('#tk').value.trim().toUpperCase();
       const customer = $('#cn').value.trim();
       const mobile = $('#mn')?.value.trim() || '';
@@ -5324,6 +5521,7 @@ document.addEventListener('submit', async e => {
         toast('Cancel Call submitted successfully');
         form.reset(); $('#cd').value = ''; delete $('#cd')?.dataset.manual;
         if (tab === 'home') {
+          await flyCallsToPending(btnRect, 1, [ticket]);
           const res = await call('api_calls', { f: {}, p_limit: 1, p_offset: 0 }, true);
           if (res && $('#stats')) await updateOverviewStats($('#stats'), res.counts, { role: 'esa', clickableRejected: true });
         } else {
@@ -5399,6 +5597,177 @@ document.addEventListener('submit', async e => {
     }
   } finally { button.disabled = false; }
 });
+
+/* ---------- hover tooltip for truncated remarks ---------- */
+(() => {
+  let tipEl = null;
+  const hideTip = () => { if (tipEl) { tipEl.remove(); tipEl = null; } };
+  document.addEventListener('mouseover', e => {
+    const cell = e.target.closest?.('[data-tip]');
+    if (!cell) return;
+    const text = cell.dataset.tip?.trim();
+    if (!text) return;
+    hideTip();
+    tipEl = document.createElement('div');
+    tipEl.className = 'cc-tip';
+    tipEl.textContent = text;
+    document.body.append(tipEl);
+    const r = cell.getBoundingClientRect();
+    const tr = tipEl.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - tr.width - 12, Math.max(12, r.left));
+    const top = r.bottom + tr.height + 10 < window.innerHeight ? r.bottom + 6 : Math.max(12, r.top - tr.height - 6);
+    tipEl.style.left = left + 'px';
+    tipEl.style.top = top + 'px';
+  });
+  document.addEventListener('mouseout', e => {
+    const cell = e.target.closest?.('[data-tip]');
+    if (cell && (!e.relatedTarget || !cell.contains(e.relatedTarget))) hideTip();
+  });
+  window.addEventListener('scroll', hideTip, true);
+})();
+
+let pendingStackTimer = null;
+function startPendingStackLoop() {
+  if (pendingStackTimer) { clearInterval(pendingStackTimer); pendingStackTimer = null; }
+  const card = $('#ov_pending_card');
+  const stack = card?.querySelector('.ov-stack:not(.ltr)');
+  if (!card || !stack) return;
+  const items = () => [...stack.querySelectorAll('.ov-stack-item')];
+  if (items().length < 2) return;
+
+  pendingStackTimer = setInterval(() => {
+    if (!document.body.contains(stack)) { clearInterval(pendingStackTimer); pendingStackTimer = null; return; }
+    if (card.matches(':hover')) return;
+    const list = items();
+    if (list.length < 2) return;
+    const front = list[0];
+    front.classList.add('lift-out');
+    // Glide remaining items forward one layer
+    for (let i = 1; i < list.length; i++) {
+      list[i].classList.remove('layer-0', 'layer-1', 'layer-2');
+      list[i].classList.add(`layer-${i - 1}`);
+    }
+    setTimeout(() => {
+      if (!document.body.contains(stack)) return;
+      front.classList.remove('layer-0', 'layer-1', 'layer-2', 'lift-out');
+      front.classList.add(`layer-${list.length - 1}`);
+      stack.append(front);
+    }, 300);
+  }, 2000);
+}
+
+/* ---------- fly-to-target parabolic bubble animation ---------- */
+function flyCallBubbles({ from, to, count = 1, labels = [], variant = 'pending', onLaunch, onLand }) {
+  if (!to || !from || count <= 0) return Promise.resolve();
+  const sRect = typeof from.getBoundingClientRect === 'function' ? from.getBoundingClientRect() : from;
+  const tRect = to.getBoundingClientRect();
+  if (!sRect.width && !sRect.height) return Promise.resolve();
+
+  const startX = sRect.left + sRect.width / 2;
+  const startY = sRect.top + Math.min(72, sRect.height * 0.45);
+  const endX = tRect.left + tRect.width / 2;
+  const endY = tRect.top + Math.min(72, tRect.height * 0.38);
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const lift = Math.max(70, Math.min(150, Math.abs(dx) * 0.25 + 65));
+
+  const visualCount = Math.min(count, 25);
+  const stagger = visualCount === 1 ? 0 : Math.min(120, Math.max(55, 1000 / visualCount));
+  const duration = visualCount === 1 ? 1200 : 1050;
+  const pulseCls = variant === 'ok' ? 'ov-land-pulse-ok' : 'ov-land-pulse';
+  const iconName = variant === 'ok' ? 'check' : 'clock';
+
+  const jobs = [];
+  for (let i = 0; i < visualCount; i++) {
+    jobs.push(new Promise(resolve => {
+      setTimeout(() => {
+        const stepCount = (i === visualCount - 1 && count > visualCount) ? (count - visualCount + 1) : 1;
+        onLaunch?.(stepCount, i);
+
+        const chip = document.createElement('div');
+        chip.className = variant === 'ok' ? 'fly-chip ok' : 'fly-chip';
+        const lbl = labels[i] || (count > 1 ? `Call #${i + 1}` : (variant === 'ok' ? 'Approved' : 'Submitted'));
+        chip.innerHTML = `${ico(iconName, 12)}<span>${esc(lbl)}</span>`;
+        document.body.append(chip);
+        const cRect = chip.getBoundingClientRect();
+        chip.style.left = (startX - cRect.width / 2) + 'px';
+        chip.style.top = (startY - cRect.height / 2) + 'px';
+
+        const steps = 28;
+        const frames = [];
+        for (let k = 0; k <= steps; k++) {
+          const rawT = k / steps;
+          const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+          const x = dx * t;
+          const y = 2 * (1 - t) * t * (-lift) + t * t * dy;
+          const sc = rawT < 0.12
+            ? 0.55 + 0.55 * (rawT / 0.12)
+            : (rawT < 0.55 ? 1.1 : 1.1 - 0.65 * ((rawT - 0.55) / 0.45));
+          const op = rawT < 0.1
+            ? rawT / 0.1
+            : (rawT > 0.86 ? Math.max(0, 1 - (rawT - 0.86) / 0.14) : 1);
+          frames.push({
+            transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`,
+            opacity: op.toFixed(2),
+            offset: rawT
+          });
+        }
+
+        const anim = chip.animate(frames, { duration, easing: 'linear', fill: 'forwards' });
+        anim.onfinish = () => {
+          chip.remove();
+          onLand?.(stepCount, i);
+          to.classList.remove(pulseCls);
+          void to.offsetWidth;
+          to.classList.add(pulseCls);
+          resolve();
+        };
+      }, i * stagger);
+    }));
+  }
+
+  return Promise.all(jobs).then(() => {
+    setTimeout(() => to.classList.remove(pulseCls), 460);
+  });
+}
+
+function flyCallsToPending(sourceElOrRect, count = 1, labels = []) {
+  const target = $('#ov_pending_card');
+  const valEl = target?.querySelector('.ov-val');
+  let curVal = valEl ? (parseInt(valEl.textContent, 10) || 0) : 0;
+  return flyCallBubbles({
+    from: sourceElOrRect,
+    to: target,
+    count,
+    labels,
+    variant: 'pending',
+    onLand: stepCount => {
+      if (valEl) { curVal += stepCount; valEl.textContent = curVal; }
+    }
+  });
+}
+
+function flyPendingToApproved(count = 1, labels = []) {
+  const fromCard = $('#ov_pending_card');
+  const toCard = $('#ov_approved_card');
+  const pValEl = fromCard?.querySelector('.ov-val');
+  const aValEl = toCard?.querySelector('.ov-val');
+  let pVal = pValEl ? (parseInt(pValEl.textContent, 10) || 0) : 0;
+  let aVal = aValEl ? (parseInt(aValEl.textContent, 10) || 0) : 0;
+  return flyCallBubbles({
+    from: fromCard,
+    to: toCard,
+    count,
+    labels,
+    variant: 'ok',
+    onLaunch: stepCount => {
+      if (pValEl) { pVal = Math.max(0, pVal - stepCount); pValEl.textContent = pVal; }
+    },
+    onLand: stepCount => {
+      if (aValEl) { aVal += stepCount; aValEl.textContent = aVal; }
+    }
+  });
+}
 
 /* ---------- start ---------- */
 async function start() {
