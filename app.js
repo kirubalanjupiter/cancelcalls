@@ -211,9 +211,8 @@ function tabsFor() {
   ];
   if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['ranking', 'Cancellation Ranking'], ['dir', 'ESA & L-Codes']];
   if (me.role === 'bm') {
-    const t = [['bm_dashboard', 'Dashboard'], ['bm_tree', 'Mapping Tree']];
+    const t = [['bm_dashboard', 'Dashboard'], ['records', 'Records'], ['bm_tree', 'Mapping Tree']];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) t.push(['manage', 'Manage']);
-    t.push(['records', 'Records']);
     if (hasPerm('reports.view')) t.push(['ranking', 'Cancellation Ranking']);
     t.push(['dir', 'ESA & L-Codes']);
     return t;
@@ -244,12 +243,12 @@ function sidebarItemsFor() {
   if (me.role === 'bm') {
     const items = [
       { act: 'tab', id: 'bm_dashboard', icon: 'grid', label: 'Dashboard' },
+      { act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' },
       { act: 'tab', id: 'bm_tree', icon: 'link', label: 'Mapping Tree' }
     ];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) {
       items.push({ act: 'tab', id: 'manage', icon: 'settings', label: 'Manage' });
     }
-    items.push({ act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' });
     if (hasPerm('reports.view')) {
       items.push({ act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' });
     }
@@ -2278,9 +2277,9 @@ const VIEWS = {
     }
     const canReport = me.role !== 'bm' || hasPerm('reports.view');
     const canExport = me.role !== 'bm' || hasPerm('calls.export');
-    $('#main').innerHTML = filterCard()
-      + (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
-      + `<div class="nu card records-card"><div class="row"><h2>Cancel Call Records</h2><div class="acts">${btn('export', canExport ? `${ico('file', 14)} Export CSV` : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? `${ico('spreadsheet', 14)} Export Excel` : `${ico('lock', 13)} Export Excel`, 'xlsx', canExport ? 'pri' : '')}</div></div><div id="list"></div></div>`;
+    $('#main').innerHTML = (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
+      + filterCard()
+      + `<div class="nu card records-card"><div class="row"><h2>Cancel Call Records</h2><div class="acts">${btn('export', canExport ? `${ico('file', 14)} Export CSV` : `${ico('lock', 13)} Export CSV`, 'csv', canExport ? 'csv-btn' : '')} ${btn('export', canExport ? `${ico('spreadsheet', 14)} Export Excel` : `${ico('lock', 13)} Export Excel`, 'xlsx', canExport ? 'pri' : '')}</div></div><div id="list"></div></div>`;
     await Promise.all(canReport ? [load(), drawTrend()] : [load()]);
   },
   async dir() {

@@ -4484,6 +4484,19 @@ body {
   font-size: 0.72rem;
 }
 
+.btn.csv-btn {
+  background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%);
+  border: 1px solid #5eead4;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.btn.csv-btn:hover {
+  background: linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%);
+  border-color: #14b8a6;
+  color: #115e59;
+}
+
 @media (max-width: 1024px) {
   #sde_exp_preview_card .tw,
   .records-card .tw {
