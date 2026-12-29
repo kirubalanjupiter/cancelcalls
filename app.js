@@ -1614,15 +1614,6 @@ function bmLoadMeta(count, maxCount) {
 }
 
 function bmPendingAgeMeta(calls) {
-  const pend = (calls || []).filter(c => c.status === 'Pending' && c.submitted_at);
-  if (!pend.length) {
-    return { hasPending: false, cls: 'age-clear', maxMs: 0, text: 'All Clear', avgText: '' };
-  }
-  const now = Date.now();
-  const ages = pend.map(c => Math.max(0, now - new Date(c.submitted_at).getTime()));
-  const maxMs = Math.max(...ages);
-  const avgMs = ages.reduce((s, a) => s + a, 0) / ages.length;
-
   const fmtDur = ms => {
     const mins = Math.floor(ms / 60000);
     if (mins < 1) return '< 1m';
@@ -1635,6 +1626,25 @@ function bmPendingAgeMeta(calls) {
     return remH ? `${days}d ${remH}h` : `${days}d`;
   };
 
+  const pend = (calls || []).filter(c => c.status === 'Pending' && c.submitted_at);
+  if (!pend.length) {
+    const resolved = (calls || []).filter(c => (c.status === 'Approved' || c.status === 'Rejected') && c.submitted_at && c.responded_at);
+    const resAvgMs = resolved.length
+      ? resolved.reduce((s, c) => s + Math.max(0, new Date(c.responded_at).getTime() - new Date(c.submitted_at).getTime()), 0) / resolved.length
+      : null;
+    return {
+      hasPending: false,
+      cls: 'age-clear',
+      maxMs: 0,
+      text: 'All Clear',
+      avgText: resAvgMs !== null ? `Avg ${fmtDur(resAvgMs)}` : 'Avg —'
+    };
+  }
+  const now = Date.now();
+  const ages = pend.map(c => Math.max(0, now - new Date(c.submitted_at).getTime()));
+  const maxMs = Math.max(...ages);
+  const avgMs = ages.reduce((s, a) => s + a, 0) / ages.length;
+
   const hrs = maxMs / 3600000;
   const cls = hrs >= 24 ? 'age-crit' : (hrs >= 4 ? 'age-warn' : 'age-fresh');
   const label = hrs >= 24 ? 'Overdue' : 'Waiting';
@@ -1644,7 +1654,7 @@ function bmPendingAgeMeta(calls) {
     maxMs,
     short: fmtDur(maxMs),
     text: `${label} ${fmtDur(maxMs)}`,
-    avgText: pend.length > 1 ? `Avg ${fmtDur(avgMs)}` : ''
+    avgText: `Avg ${fmtDur(avgMs)}`
   };
 }
 
@@ -3273,7 +3283,6 @@ const VIEWS = {
         ? sde.esas.map(esa => {
           const load = bmLoadMeta(esa.total, maxEsaCalls);
           const isPeak = peakEsa && peakEsa.id === esa.id;
-          const wait = bmPendingAgeMeta(esa.calls);
           return `<button type="button" class="bm-entity-card ${load.cls} ${isPeak ? 'is-peak' : ''}" data-bm-esa="${esc(esa.id)}">
             <div class="bm-entity-top">
               <div>
@@ -3290,10 +3299,6 @@ const VIEWS = {
               <div class="bm-cnt-cell rej"><b>${esa.Rejected}</b><span>Rejected</span></div>
             </div>
             ${renderBmPerfBar(esa)}
-            <div class="bm-wait-box ${wait.cls}" title="${wait.hasPending ? `Oldest Pending: ${esc(wait.short)}` : '0 Pending'}">
-              <span class="bm-wait-left">${wait.hasPending ? `${ico('clock', 12)} <span>Oldest Pending: <b>${esc(wait.short)}</b></span>` : `${ico('check_circle', 13)}`}</span>
-              ${wait.avgText ? `<span class="bm-wait-avg">${esc(wait.avgText)}</span>` : ''}
-            </div>
             <div class="bm-entity-foot">
               <span>${esa.Approved} approved · ${esa.Pending} pending</span>
               <strong>View Calls →</strong>
