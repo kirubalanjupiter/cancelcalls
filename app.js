@@ -1628,7 +1628,10 @@ function bmPendingAgeMeta(calls) {
 
   const pend = (calls || []).filter(c => c.status === 'Pending' && c.submitted_at);
   if (!pend.length) {
-    const resolved = (calls || []).filter(c => (c.status === 'Approved' || c.status === 'Rejected') && c.submitted_at && c.responded_at);
+    const resolved = (calls || [])
+      .filter(c => (c.status === 'Approved' || c.status === 'Rejected') && c.submitted_at && c.responded_at)
+      .sort((a, b) => new Date(b.responded_at).getTime() - new Date(a.responded_at).getTime())
+      .slice(0, 10);
     const resAvgMs = resolved.length
       ? resolved.reduce((s, c) => s + Math.max(0, new Date(c.responded_at).getTime() - new Date(c.submitted_at).getTime()), 0) / resolved.length
       : null;
