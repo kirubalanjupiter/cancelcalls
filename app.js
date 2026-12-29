@@ -3,7 +3,7 @@ const T = store.get();
 const RN = { esa: 'ESA', sde: 'SDE', bm: 'BM', admin: 'Super Admin' };
 const STATUS = ['Pending', 'Approved', 'Rejected'];
 let me, O = {}, tab = '', F = {}, page = 0, rows = [], overviewRows = [], ovListCache = { pending: [], approved: [] }, ovPendingExpanded = false, ovLastData = null, picked = new Set(), path = [], groups = [], notes = [], lastNote = null, view = 0, sdeActiveCompany = '', sdePrevPendingByCo = new Map(), sdeStatsReady = false;
-let bmAllRows = [], bmLastDashSig = '', bmLastTreeSig = '', bmDashPeriod = 'all', bmDashFrom = '', bmDashTo = '', bmDashSdeId = '', bmDashCoId = '', bmDashCallStatus = '', bmDashCallQ = '', bmDashCallPage = 0;
+let bmAllRows = [], bmLastDashSig = '', bmLastTreeSig = '', bmDashPeriod = 'all', bmDashFrom = '', bmDashTo = '', bmDashDay = '', bmDashSdeId = '', bmDashCoId = '', bmDashCallStatus = '', bmDashCallQ = '', bmDashCallPage = 0;
 let bmTreeQ = '', bmTreeSde = '', bmTreeLc = '', bmTreeCo = '', bmTreeStatus = '', bmTreePeriod = 'all', bmTreeFrom = '', bmTreeTo = '';
 const bmTreeOpenSdes = new Set(), bmTreeOpenLcs = new Set(), bmTreeOpenEsas = new Set(), bmTreeCallLimits = new Map();
 let sidebarCollapsed = (() => { try { return localStorage.getItem('cc_sb_col') === '1'; } catch { return false; } })();
@@ -1613,6 +1613,41 @@ function bmLoadMeta(count, maxCount) {
   return { cls: 'load-vhigh', label: 'Very High', color: '#e11d48' };
 }
 
+function bmPendingAgeMeta(calls) {
+  const pend = (calls || []).filter(c => c.status === 'Pending' && c.submitted_at);
+  if (!pend.length) {
+    return { hasPending: false, cls: 'age-clear', maxMs: 0, text: 'All Clear', avgText: '' };
+  }
+  const now = Date.now();
+  const ages = pend.map(c => Math.max(0, now - new Date(c.submitted_at).getTime()));
+  const maxMs = Math.max(...ages);
+  const avgMs = ages.reduce((s, a) => s + a, 0) / ages.length;
+
+  const fmtDur = ms => {
+    const mins = Math.floor(ms / 60000);
+    if (mins < 1) return '< 1m';
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remM = mins % 60;
+    if (hrs < 24) return remM ? `${hrs}h ${remM}m` : `${hrs}h`;
+    const days = Math.floor(hrs / 24);
+    const remH = hrs % 24;
+    return remH ? `${days}d ${remH}h` : `${days}d`;
+  };
+
+  const hrs = maxMs / 3600000;
+  const cls = hrs >= 24 ? 'age-crit' : (hrs >= 4 ? 'age-warn' : 'age-fresh');
+  const label = hrs >= 24 ? 'Overdue' : 'Waiting';
+  return {
+    hasPending: true,
+    cls,
+    maxMs,
+    short: fmtDur(maxMs),
+    text: `${label} ${fmtDur(maxMs)}`,
+    avgText: pend.length > 1 ? `Avg ${fmtDur(avgMs)}` : ''
+  };
+}
+
 async function fetchBmCallsForRange(from, to) {
   const f = {};
   if (from) f.sub_from = from;
@@ -1753,7 +1788,7 @@ function renderBmPerfBar(s) {
   </div>`;
 }
 
-function renderBmDayDistribution(allCalls, from, to) {
+function renderBmDayDistribution(allCalls, from, to, selectedDay = '') {
   const daysMap = new Map();
   if (from && to && istDayMs(to) >= istDayMs(from)) {
     const diff = Math.min(30, Math.round((istDayMs(to) - istDayMs(from)) / 864e5));
@@ -1776,7 +1811,7 @@ function renderBmDayDistribution(allCalls, from, to) {
   const entries = [...daysMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
   if (!entries.length) return empty('No call activity in this period.');
   const max = Math.max(1, ...entries.map(e => e[1]));
-  return `<div class="chart">${entries.map(([d, n]) => `<div title="${fd(d)}: ${n} calls">${n || ''}<i style="height:${Math.round((n / max) * 70)}%"></i><small>${d.slice(8)}/${d.slice(5, 7)}</small></div>`).join('')}</div>`;
+  return `<div class="chart ${selectedDay ? 'has-active' : ''}" id="bm_day_chart">${entries.map(([d, n]) => `<div data-date="${esc(d)}" role="button" tabindex="0" aria-pressed="${selectedDay === d ? 'true' : 'false'}" class="${selectedDay === d ? 'on' : ''}" title="${fd(d)}: ${n} calls (click to filter)">${n || ''}<i style="height:${Math.round((n / max) * 70)}%"></i><small>${d.slice(8)}/${d.slice(5, 7)}</small></div>`).join('')}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -3100,11 +3135,14 @@ const VIEWS = {
     }
     const allCalls = await fetchBmCallsForRange(range.from, range.to);
     if (!allCalls || v !== view) return;
-    const sig = `${range.from}|${range.to}|${allCalls.length}|${allCalls.map(c => c.id + ':' + c.status).join(',')}`;
+    const sig = `${range.from}|${range.to}|${bmDashDay}|${allCalls.length}|${allCalls.map(c => c.id + ':' + c.status).join(',')}`;
     if (silent && sig === bmLastDashSig) return;
     bmLastDashSig = sig;
 
-    const { sdeNodes, summarize } = buildBmHierarchy(allCalls);
+    const dayFilteredCalls = bmDashDay
+      ? allCalls.filter(c => (c.submitted_at ? istDate(c.submitted_at) : (c.created_date || '').slice(0, 10)) === bmDashDay)
+      : allCalls;
+    const { sdeNodes, summarize } = buildBmHierarchy(dayFilteredCalls);
 
     const periodBtns = [
       ['all', 'All Time'],
@@ -3129,12 +3167,13 @@ const VIEWS = {
 
     const bindDateEvents = () => {
       document.querySelectorAll('[data-bm-period]').forEach(b => {
-        b.onclick = () => { bmDashPeriod = b.dataset.bmPeriod; bmDashCallPage = 0; VIEWS.bm_dashboard(); };
+        b.onclick = () => { bmDashPeriod = b.dataset.bmPeriod; bmDashDay = ''; bmDashCallPage = 0; VIEWS.bm_dashboard(); };
       });
       if ($('#bm_d_apply')) {
         $('#bm_d_apply').onclick = () => {
           bmDashFrom = $('#bm_d_from')?.value || '';
           bmDashTo = $('#bm_d_to')?.value || '';
+          bmDashDay = '';
           bmDashCallPage = 0;
           VIEWS.bm_dashboard();
         };
@@ -3234,6 +3273,7 @@ const VIEWS = {
         ? sde.esas.map(esa => {
           const load = bmLoadMeta(esa.total, maxEsaCalls);
           const isPeak = peakEsa && peakEsa.id === esa.id;
+          const wait = bmPendingAgeMeta(esa.calls);
           return `<button type="button" class="bm-entity-card ${load.cls} ${isPeak ? 'is-peak' : ''}" data-bm-esa="${esc(esa.id)}">
             <div class="bm-entity-top">
               <div>
@@ -3250,6 +3290,10 @@ const VIEWS = {
               <div class="bm-cnt-cell rej"><b>${esa.Rejected}</b><span>Rejected</span></div>
             </div>
             ${renderBmPerfBar(esa)}
+            <div class="bm-wait-box ${wait.cls}" title="${wait.hasPending ? `Oldest Pending: ${esc(wait.short)}` : '0 Pending'}">
+              <span class="bm-wait-left">${wait.hasPending ? `${ico('clock', 12)} <span>Oldest Pending: <b>${esc(wait.short)}</b></span>` : `${ico('check_circle', 13)}`}</span>
+              ${wait.avgText ? `<span class="bm-wait-avg">${esc(wait.avgText)}</span>` : ''}
+            </div>
             <div class="bm-entity-foot">
               <span>${esa.Approved} approved · ${esa.Pending} pending</span>
               <strong>View Calls →</strong>
@@ -3287,7 +3331,7 @@ const VIEWS = {
     }
 
     // Level 1: Branch-Wide Dynamic SDE Dashboard
-    const overall = summarize(allCalls);
+    const overall = summarize(dayFilteredCalls);
 
     const realSdes = sdeNodes.filter(s => !s.isUnassigned);
     const maxSdeCalls = Math.max(0, ...sdeNodes.map(s => s.total));
@@ -3306,13 +3350,14 @@ const VIEWS = {
 
     const workloadBars = sdeNodes.slice(0, 8).map(s => {
       const load = bmLoadMeta(s.total, maxSdeCalls);
-      const w = maxSdeCalls ? Math.max(s.total ? 6 : 0, Math.round((s.total / maxSdeCalls) * 100)) : 0;
-      return `<div class="bm-wl-row">
+      const wait = bmPendingAgeMeta(s.calls);
+      const w = maxSdeCalls ? Math.max(s.total ? 8 : 0, Math.round((s.total / maxSdeCalls) * 100)) : 0;
+      return `<div class="bm-wl-row ${load.cls}">
         <div class="bm-wl-head">
-          <span><b>${esc(s.name)}</b> <span class="mu small">(${s.Pending} pending)</span></span>
-          <span><b>${s.total}</b> calls</span>
+          <span class="bm-wl-name"><b>${esc(s.name)}</b> <span class="mu small">(${s.Pending} pending)</span>${wait.hasPending ? ` <span class="bm-wait-pill ${wait.cls}">${ico('clock', 10)} ${esc(wait.short)}</span>` : ''}</span>
+          <span class="bm-wl-cnt"><b>${s.total}</b> calls</span>
         </div>
-        <div class="bm-wl-track"><div class="bm-wl-fill" style="width:${w}%;background:${load.color}"></div></div>
+        <div class="bm-wl-track"><div class="bm-wl-fill" style="width:${w}%"></div></div>
       </div>`;
     }).join('');
 
@@ -3320,6 +3365,7 @@ const VIEWS = {
       ? sdeNodes.map(s => {
         const load = bmLoadMeta(s.total, maxSdeCalls);
         const isPeak = highestSde && highestSde.id === s.id;
+        const wait = bmPendingAgeMeta(s.calls);
         return `<button type="button" class="bm-entity-card ${load.cls} ${isPeak ? 'is-peak' : ''}" data-bm-sde="${esc(s.id)}">
           <div class="bm-entity-top">
             <div>
@@ -3340,6 +3386,10 @@ const VIEWS = {
             <div class="bm-cnt-cell rej"><b>${s.Rejected}</b><span>Rejected</span></div>
           </div>
           ${renderBmPerfBar(s)}
+          <div class="bm-wait-box ${wait.cls}" title="${wait.hasPending ? `Pending Unapproved: ${esc(wait.short)}` : '0 Pending'}">
+            <span class="bm-wait-left">${wait.hasPending ? `${ico('clock', 12)} <span>Pending Unapproved: <b>${esc(wait.short)}</b></span>` : `${ico('check_circle', 13)}`}</span>
+            ${wait.avgText ? `<span class="bm-wait-avg">${esc(wait.avgText)}</span>` : ''}
+          </div>
           <div class="bm-entity-foot">
             <span>${s.Approved + s.Rejected} resolved · ${s.Pending} pending</span>
             <strong>Drill Down →</strong>
@@ -3387,11 +3437,14 @@ const VIEWS = {
         </div>
         <div class="bm-split-grid">
           <div class="nu card" style="margin:0;padding:18px">
-            <h3 style="font-size:0.92rem;margin:0 0 12px">Daily Call Distribution</h3>
-            ${renderBmDayDistribution(allCalls, range.from, range.to)}
+            <div class="row" style="margin:0 0 12px">
+              <h3 style="font-size:0.92rem;margin:0">Daily Call Distribution</h3>
+              ${bmDashDay ? `<button type="button" id="bm_day_clear" class="chip" style="cursor:pointer;border:1px solid var(--bd)" title="Click to clear date filter">${fd(bmDashDay)} ✕</button>` : ''}
+            </div>
+            ${renderBmDayDistribution(allCalls, range.from, range.to, bmDashDay)}
           </div>
-          <div class="nu card" style="margin:0;padding:18px">
-            <h3 style="font-size:0.92rem;margin:0 0 12px">SDE Workload Comparison</h3>
+          <div class="nu card bm-wl-card" style="margin:0;padding:18px">
+            <h3 style="font-size:0.95rem;margin:0 0 12px">SDE Workload Comparison</h3>
             <div class="bm-wl-list">${workloadBars || empty('No SDEs mapped.')}</div>
           </div>
         </div>
@@ -3399,17 +3452,33 @@ const VIEWS = {
       <div class="nu card">
         <div class="row" style="margin-bottom:14px">
           <h2>SDE Call-Load Cards (${sdeNodes.length})</h2>
-          <div class="acts" style="gap:6px">
-            <span class="bm-load-pill load-low"><i class="bm-load-dot"></i>Low</span>
-            <span class="bm-load-pill load-med"><i class="bm-load-dot"></i>Medium</span>
-            <span class="bm-load-pill load-high"><i class="bm-load-dot"></i>High</span>
-            <span class="bm-load-pill load-vhigh"><i class="bm-load-dot"></i>Very High</span>
-          </div>
         </div>
         <div class="bm-sde-grid">${sdeCardsHtml}</div>
       </div>`;
 
     bindDateEvents();
+    if ($('#bm_day_chart')) {
+      $('#bm_day_chart').onclick = e => {
+        const bar = e.target.closest('[data-date]');
+        if (!bar) return;
+        bmDashDay = bmDashDay === bar.dataset.date ? '' : bar.dataset.date;
+        VIEWS.bm_dashboard({ silent: true });
+      };
+      $('#bm_day_chart').onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const bar = e.target.closest('[data-date]');
+          if (bar) {
+            e.preventDefault();
+            bmDashDay = bmDashDay === bar.dataset.date ? '' : bar.dataset.date;
+            VIEWS.bm_dashboard({ silent: true });
+          }
+        }
+      };
+    }
+    $('#bm_day_clear')?.addEventListener('click', () => {
+      bmDashDay = '';
+      VIEWS.bm_dashboard({ silent: true });
+    });
     document.querySelectorAll('[data-bm-sde]').forEach(el => {
       el.onclick = () => { bmDashSdeId = el.dataset.bmSde; bmDashCoId = ''; VIEWS.bm_dashboard(); };
     });
