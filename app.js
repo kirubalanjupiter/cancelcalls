@@ -211,9 +211,8 @@ function tabsFor() {
   ];
   if (me.role === 'admin') return [['manage', 'Manage'], ['records', 'Records'], ['ranking', 'Cancellation Ranking'], ['dir', 'ESA & L-Codes']];
   if (me.role === 'bm') {
-    const t = [['bm_dashboard', 'Dashboard'], ['bm_tree', 'Mapping Tree']];
+    const t = [['bm_dashboard', 'Dashboard'], ['records', 'Records'], ['bm_tree', 'Mapping Tree']];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) t.push(['manage', 'Manage']);
-    t.push(['records', 'Records']);
     if (hasPerm('reports.view')) t.push(['ranking', 'Cancellation Ranking']);
     t.push(['dir', 'ESA & L-Codes']);
     return t;
@@ -244,12 +243,12 @@ function sidebarItemsFor() {
   if (me.role === 'bm') {
     const items = [
       { act: 'tab', id: 'bm_dashboard', icon: 'grid', label: 'Dashboard' },
+      { act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' },
       { act: 'tab', id: 'bm_tree', icon: 'link', label: 'Mapping Tree' }
     ];
     if (hasPerm('users.view') || hasPerm('settings.broadcast') || hasPerm('settings.secret_key')) {
       items.push({ act: 'tab', id: 'manage', icon: 'settings', label: 'Manage' });
     }
-    items.push({ act: 'tab', id: 'records', icon: 'list', label: 'Cancel Calls' });
     if (hasPerm('reports.view')) {
       items.push({ act: 'tab', id: 'ranking', icon: 'trophy', label: 'Cancellation Ranking' });
     }
@@ -436,6 +435,14 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
   const approved = Number(counts?.Approved || 0);
   const rejected = Number(counts?.Rejected || 0);
 
+  const rejCrackLvl = rejected <= 0 ? 0 : (rejected <= 2 ? 1 : (rejected <= 5 ? 2 : (rejected <= 10 ? 3 : 4)));
+  const rejCrackSvg = rejCrackLvl > 0 ? `<svg class="ov-cracks lvl-${rejCrackLvl}" viewBox="0 0 260 190" preserveAspectRatio="none" aria-hidden="true">
+    <path class="cr-l1" d="M225 0 L205 26 L216 42 L192 64" />
+    <path class="cr-l2" d="M205 26 L176 34 L162 52 M216 42 L242 58 L260 54" />
+    <path class="cr-l3" d="M192 64 L164 78 L148 106 L124 118 M28 190 L52 158 L44 136 L70 116" />
+    <path class="cr-l4" d="M164 78 L188 104 L175 134 L196 158 M52 158 L84 166 L102 146 M0 82 L32 96 L56 84" />
+  </svg>` : '';
+
   const barsData = (trend7 && trend7.length ? trend7.slice(-7) : compute7DayTrendFromRows([]));
   const maxBar = Math.max(1, ...barsData.map(x => Number(x.n || 0)));
   const todayIso = istDate();
@@ -570,7 +577,8 @@ function renderOverviewCards({ counts, trend7, pendingItems, approvedItems, role
       </div>
     </div>
 
-    <div class="ov-card danger ${rejected > 0 ? 'clickable' : ''}" ${rejected > 0 ? 'data-act="ov_rejected_filter"' : ''}>
+    <div class="ov-card danger ${rejected > 0 ? 'clickable' : ''} ${rejCrackLvl ? 'crack-' + rejCrackLvl : ''}" id="ov_rejected_card" ${rejected > 0 ? 'data-act="ov_rejected_filter"' : ''}>
+      ${rejCrackSvg}
       <div class="ov-head">
         <span class="ov-kicker"><span class="ov-dot red"></span>Rejected Calls</span>
       </div>
@@ -631,8 +639,13 @@ async function updateOverviewStats(el, counts, { role, preloadedRows = null, cli
       newlyApproved.length,
       (Number(counts?.Approved || 0) - Number(prevEsaApproved.counts?.Approved || 0))
     );
+    const rejDelta = Number(counts?.Rejected || 0) - Number(prevEsaApproved.counts?.Rejected || 0);
     if (delta > 0) {
       await flyPendingToApproved(delta, newlyApproved.map(x => x.ticket_no));
+      if (v !== view || !document.body.contains(el)) return;
+    }
+    if (rejDelta > 0 && $('#ov_rejected_card')) {
+      await flyPendingToRejected(rejDelta, []);
       if (v !== view || !document.body.contains(el)) return;
     }
   }
@@ -2278,9 +2291,9 @@ const VIEWS = {
     }
     const canReport = me.role !== 'bm' || hasPerm('reports.view');
     const canExport = me.role !== 'bm' || hasPerm('calls.export');
-    $('#main').innerHTML = filterCard()
-      + (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
-      + `<div class="nu card records-card"><div class="row"><h2>Cancel Call Records</h2><div class="acts">${btn('export', canExport ? `${ico('file', 14)} Export CSV` : `${ico('lock', 13)} Export CSV`, 'csv')} ${btn('export', canExport ? `${ico('spreadsheet', 14)} Export Excel` : `${ico('lock', 13)} Export Excel`, 'xlsx', canExport ? 'pri' : '')}</div></div><div id="list"></div></div>`;
+    $('#main').innerHTML = (canReport ? `<div id="stats" class="grid ov-grid">${renderOverviewSkeleton()}</div><div class="nu card"><h2>Last 14 days (submitted)</h2><div id="trend" class="chart"></div></div>` : '')
+      + filterCard()
+      + `<div class="nu card records-card"><div class="row"><h2>Cancel Call Records</h2><div class="acts">${btn('export', canExport ? `${ico('file', 14)} Export CSV` : `${ico('lock', 13)} Export CSV`, 'csv', canExport ? 'csv-btn' : '')} ${btn('export', canExport ? `${ico('spreadsheet', 14)} Export Excel` : `${ico('lock', 13)} Export Excel`, 'xlsx', canExport ? 'pri' : '')}</div></div><div id="list"></div></div>`;
     await Promise.all(canReport ? [load(), drawTrend()] : [load()]);
   },
   async dir() {
@@ -4566,6 +4579,8 @@ async function respond(ids, approve) {
 
       if (approve && r.done > 0 && $('#ov_pending_card') && $('#ov_approved_card')) {
         await flyPendingToApproved(r.done, approvedTickets);
+      } else if (!approve && r.done > 0 && $('#ov_pending_card') && $('#ov_rejected_card')) {
+        await flyPendingToRejected(r.done, approvedTickets);
       } else if (leaving.length) {
         await new Promise(res => setTimeout(res, 340));
       }
@@ -5751,8 +5766,8 @@ function flyCallBubbles({ from, to, count = 1, labels = [], variant = 'pending',
   const visualCount = Math.min(count, 25);
   const stagger = visualCount === 1 ? 0 : Math.min(120, Math.max(55, 1000 / visualCount));
   const duration = visualCount === 1 ? 1200 : 1050;
-  const pulseCls = variant === 'ok' ? 'ov-land-pulse-ok' : 'ov-land-pulse';
-  const iconName = variant === 'ok' ? 'check' : 'clock';
+  const pulseCls = variant === 'ok' ? 'ov-land-pulse-ok' : (variant === 'er' ? 'ov-land-pulse-er' : 'ov-land-pulse');
+  const iconName = variant === 'ok' ? 'check' : (variant === 'er' ? 'x' : 'clock');
 
   const jobs = [];
   for (let i = 0; i < visualCount; i++) {
@@ -5762,8 +5777,8 @@ function flyCallBubbles({ from, to, count = 1, labels = [], variant = 'pending',
         onLaunch?.(stepCount, i);
 
         const chip = document.createElement('div');
-        chip.className = variant === 'ok' ? 'fly-chip ok' : 'fly-chip';
-        const lbl = labels[i] || (count > 1 ? `Call #${i + 1}` : (variant === 'ok' ? 'Approved' : 'Submitted'));
+        chip.className = variant === 'ok' ? 'fly-chip ok' : (variant === 'er' ? 'fly-chip er' : 'fly-chip');
+        const lbl = labels[i] || (count > 1 ? `Call #${i + 1}` : (variant === 'ok' ? 'Approved' : (variant === 'er' ? 'Rejected' : 'Submitted')));
         chip.innerHTML = `${ico(iconName, 12)}<span>${esc(lbl)}</span>`;
         document.body.append(chip);
         const cRect = chip.getBoundingClientRect();
@@ -5776,7 +5791,10 @@ function flyCallBubbles({ from, to, count = 1, labels = [], variant = 'pending',
           const rawT = k / steps;
           const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
           const x = dx * t;
-          const y = 2 * (1 - t) * t * (-lift) + t * t * dy;
+          // Rejected bubbles drop in a sharper downward/wobble arc; others rise smoothly
+          const arcLift = variant === 'er' ? lift * 0.6 : lift;
+          const y = 2 * (1 - t) * t * (-arcLift) + t * t * dy;
+          const rot = variant === 'er' ? Math.sin(rawT * Math.PI * 3) * 8 : 0;
           const sc = rawT < 0.12
             ? 0.55 + 0.55 * (rawT / 0.12)
             : (rawT < 0.55 ? 1.1 : 1.1 - 0.65 * ((rawT - 0.55) / 0.45));
@@ -5784,7 +5802,7 @@ function flyCallBubbles({ from, to, count = 1, labels = [], variant = 'pending',
             ? rawT / 0.1
             : (rawT > 0.86 ? Math.max(0, 1 - (rawT - 0.86) / 0.14) : 1);
           frames.push({
-            transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`,
+            transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg) scale(${sc.toFixed(3)})`,
             opacity: op.toFixed(2),
             offset: rawT
           });
@@ -5842,6 +5860,46 @@ function flyPendingToApproved(count = 1, labels = []) {
     },
     onLand: stepCount => {
       if (aValEl) { aVal += stepCount; aValEl.textContent = aVal; }
+    }
+  });
+}
+
+function flyPendingToRejected(count = 1, labels = []) {
+  const fromCard = $('#ov_pending_card');
+  const toCard = $('#ov_rejected_card');
+  const pValEl = fromCard?.querySelector('.ov-val');
+  const rValEl = toCard?.querySelector('.ov-val');
+  let pVal = pValEl ? (parseInt(pValEl.textContent, 10) || 0) : 0;
+  let rVal = rValEl ? (parseInt(rValEl.textContent, 10) || 0) : 0;
+  return flyCallBubbles({
+    from: fromCard,
+    to: toCard,
+    count,
+    labels,
+    variant: 'er',
+    onLaunch: stepCount => {
+      if (pValEl) { pVal = Math.max(0, pVal - stepCount); pValEl.textContent = pVal; }
+    },
+    onLand: stepCount => {
+      if (rValEl) { rVal += stepCount; rValEl.textContent = rVal; }
+      if (toCard) {
+        const lvl = rVal <= 0 ? 0 : (rVal <= 2 ? 1 : (rVal <= 5 ? 2 : (rVal <= 10 ? 3 : 4)));
+        toCard.classList.remove('crack-1', 'crack-2', 'crack-3', 'crack-4');
+        if (lvl > 0) {
+          toCard.classList.add('crack-' + lvl);
+          let svg = toCard.querySelector('.ov-cracks');
+          if (!svg) {
+            toCard.insertAdjacentHTML('afterbegin', `<svg class="ov-cracks lvl-${lvl}" viewBox="0 0 260 190" preserveAspectRatio="none" aria-hidden="true">
+              <path class="cr-l1" d="M225 0 L205 26 L216 42 L192 64" />
+              <path class="cr-l2" d="M205 26 L176 34 L162 52 M216 42 L242 58 L260 54" />
+              <path class="cr-l3" d="M192 64 L164 78 L148 106 L124 118 M28 190 L52 158 L44 136 L70 116" />
+              <path class="cr-l4" d="M164 78 L188 104 L175 134 L196 158 M52 158 L84 166 L102 146 M0 82 L32 96 L56 84" />
+            </svg>`);
+          } else {
+            svg.setAttribute('class', `ov-cracks lvl-${lvl}`);
+          }
+        }
+      }
     }
   });
 }

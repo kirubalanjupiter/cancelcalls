@@ -4484,6 +4484,19 @@ body {
   font-size: 0.72rem;
 }
 
+.btn.csv-btn {
+  background: linear-gradient(135deg, #f0fdfa 0%, #ccfbf1 100%);
+  border: 1px solid #5eead4;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.btn.csv-btn:hover {
+  background: linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%);
+  border-color: #14b8a6;
+  color: #115e59;
+}
+
 @media (max-width: 1024px) {
   #sde_exp_preview_card .tw,
   .records-card .tw {
@@ -4625,6 +4638,17 @@ body {
   color: #059669;
 }
 
+.fly-chip.er {
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 228, 230, 0.95) 55%, rgba(253, 164, 175, 0.88) 100%);
+  border-color: rgba(244, 63, 94, 0.9);
+  color: #9f1239;
+  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.95), 0 12px 28px rgba(244, 63, 94, 0.34), 0 3px 10px rgba(15, 23, 42, 0.12);
+}
+
+.fly-chip.er svg {
+  color: #e11d48;
+}
+
 @keyframes ovPendingPulse {
   0% {
     transform: scale(1);
@@ -4668,6 +4692,62 @@ body {
 .ov-card.ov-land-pulse-ok {
   animation: ovApprovedPulse 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+@keyframes ovRejectedShake {
+  0% { transform: translateX(0) scale(1); box-shadow: var(--shadow-sm); }
+  20% { transform: translateX(-5px) scale(1.02); box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.35), 0 12px 28px rgba(244, 63, 94, 0.22); border-color: #f43f5e; }
+  45% { transform: translateX(5px) scale(1.02); }
+  70% { transform: translateX(-3px) scale(1.01); }
+  100% { transform: translateX(0) scale(1); box-shadow: var(--shadow-sm); }
+}
+
+.ov-card.ov-land-pulse-er {
+  animation: ovRejectedShake 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ov-card.danger {
+  position: relative;
+  overflow: hidden;
+}
+
+.ov-card.danger > *:not(.ov-cracks) {
+  position: relative;
+  z-index: 1;
+}
+
+.ov-cracks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ov-cracks path {
+  fill: none;
+  stroke: rgba(225, 29, 72, 0.28);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 0.35s ease, stroke 0.35s ease;
+}
+
+.ov-cracks.lvl-1 .cr-l1 { opacity: 0.75; }
+.ov-cracks.lvl-2 .cr-l1,
+.ov-cracks.lvl-2 .cr-l2 { opacity: 0.85; stroke: rgba(225, 29, 72, 0.34); }
+.ov-cracks.lvl-3 .cr-l1,
+.ov-cracks.lvl-3 .cr-l2,
+.ov-cracks.lvl-3 .cr-l3 { opacity: 0.92; stroke: rgba(190, 18, 60, 0.4); stroke-width: 1.7; }
+.ov-cracks.lvl-4 .cr-l1,
+.ov-cracks.lvl-4 .cr-l2,
+.ov-cracks.lvl-4 .cr-l3,
+.ov-cracks.lvl-4 .cr-l4 { opacity: 1; stroke: rgba(159, 18, 57, 0.48); stroke-width: 1.9; }
+
+.ov-card.danger.crack-2 { border-color: #fda4af; }
+.ov-card.danger.crack-3 { border-color: #fb7185; background: linear-gradient(180deg, #fff5f7 0%, #ffe4e6 100%); }
+.ov-card.danger.crack-4 { border-color: #f43f5e; background: linear-gradient(180deg, #ffe4e6 0%, #fecdd3 100%); }
 
 .sde-co-card,
 .sde-drill-card {
