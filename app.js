@@ -4901,7 +4901,14 @@ const ACTIONS = {
       go('sde_analytics');
     }
   },
-  logout: async () => { await disablePush(); await call('api_logout', {}, true); store.clear(); location.href = me.role === 'esa' ? 'index.html' : 'staff.html'; },
+  logout: async () => {
+    const loginPage = me?.role === 'esa' ? 'index.html' : 'staff.html';
+    await disablePush();
+    await call('api_logout', {}, true);
+    store.clear();
+    if ($('#app')) $('#app').innerHTML = '';
+    location.replace(loginPage);
+  },
   close: (id, el) => el.closest('.ov').remove(),
   notes: showNotes,
   allow: async (id, el) => {
@@ -5907,7 +5914,7 @@ function flyPendingToRejected(count = 1, labels = []) {
 /* ---------- start ---------- */
 async function start() {
   me = await call('api_me');
-  if (!me) { $('#app').innerHTML = '<div class="auth"><div class="nu login"><p>Could not connect.</p><button class="btn pri" onclick="location.reload()">Try again</button> <button class="btn" onclick="store.clear();location.href=\'index.html\'">Logout</button></div></div>'; return; }
+  if (!me) { $('#app').innerHTML = '<div class="auth"><div class="nu login"><p>Could not connect.</p><button class="btn pri" onclick="location.reload()">Try again</button> <button class="btn" onclick="store.clear();location.replace(\'index.html\')">Logout</button></div></div>'; return; }
   if (me.role !== 'esa') O = await call('api_options') || { companies: [], lcodes: [], staff: [], mine: [] };
   if (location.hash === '#must') {
     history.replaceState(null, '', 'dashboard.html');
@@ -5932,4 +5939,36 @@ else {
   setInterval(() => { ticks++; if (me && (ticks % 15 === 0 || (!isLive() && !document.hidden))) catchUp(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
   window.addEventListener('online', catchUp);
+
+  // Handle BFCache restore & post-logout Back navigation
+  window.addEventListener('pageshow', e => {
+    if (!store.get()) {
+      if ($('#app')) $('#app').innerHTML = '';
+      location.replace('index.html');
+      return;
+    }
+    if (e.persisted) {
+      call('api_me', {}, true).then(res => {
+        if (!res || !store.get()) {
+          store.clear();
+          if ($('#app')) $('#app').innerHTML = '';
+          location.replace('index.html');
+        }
+      });
+    }
+  });
+
+  // Sync tab on browser Back/Forward hash navigation without redirect loops
+  window.addEventListener('popstate', () => {
+    if (!store.get()) {
+      if ($('#app')) $('#app').innerHTML = '';
+      location.replace('index.html');
+      return;
+    }
+    if (!me) return;
+    const wanted = location.hash.slice(1);
+    const tabs = tabsFor().map(t => t[0]);
+    const target = tabs.includes(wanted) ? wanted : tabs[0];
+    if (target !== tab) go(target);
+  });
 }

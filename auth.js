@@ -102,7 +102,7 @@ function draw() {
     </div>`;
   $('form').onsubmit = submit;
   $('#to_forgot')?.addEventListener('click', e => { e.preventDefault(); location.hash = '#forgot'; draw(); });
-  $('#back_login')?.addEventListener('click', e => { e.preventDefault(); history.pushState('', document.title, window.location.pathname); draw(); });
+  $('#back_login')?.addEventListener('click', e => { e.preventDefault(); history.replaceState('', document.title, window.location.pathname); draw(); });
 }
 
 window.addEventListener('hashchange', () => {
@@ -136,7 +136,7 @@ async function submit(e) {
       toast(r.error, true);
     } else if (r?.ok || r === true) {
       toast('Password reset successfully! Please login with your new password.');
-      history.pushState('', document.title, window.location.pathname);
+      history.replaceState('', document.title, window.location.pathname);
       draw();
     }
     return;
@@ -150,7 +150,7 @@ async function submit(e) {
       : await api('api_staff_login', { p_uid: v('uid'), p_pass: $('#pass').value, p_keep: keep });
     if (r) {
       store.set(r.token, keep);
-      location.href = 'dashboard.html';
+      location.replace('dashboard.html');
       return;
     }
   }
@@ -223,8 +223,22 @@ async function submit(e) {
   btn.disabled = false;
 }
 
-if (store.get() && page !== 'register' && page !== 'esa_register' && page !== 'staff_register') {
-  location.replace('dashboard.html');
-} else {
+function checkAuthAndRedirect() {
+  if (store.get() && page !== 'register' && page !== 'esa_register' && page !== 'staff_register') {
+    if ($('#app')) $('#app').innerHTML = '';
+    location.replace('dashboard.html');
+    return true;
+  }
+  return false;
+}
+
+if (!checkAuthAndRedirect()) {
   draw();
 }
+
+window.addEventListener('pageshow', e => {
+  if (checkAuthAndRedirect()) return;
+  if (e.persisted && $('#app') && !$('#app').children.length) {
+    draw();
+  }
+});
